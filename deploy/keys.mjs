@@ -7,6 +7,7 @@ import {
 } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { lpBatch } from '../lp-config.js'
 import initialize from '../public/kernel.mjs'
 const relayFile = '/etc/veil/env'
 const feeFile = '/etc/veil/fees.env'
@@ -56,20 +57,11 @@ const octra = JSON.parse(
 // Only the public batch size may be shared between the two systemd services.
 const lpFile = '/etc/veil/lp.env'
 const batch = fees.LP_BATCH_ETH ?? env.LP_BATCH_ETH ?? '0.01'
-if (!existsSync(lpFile)) {
-  if (
-    !/^0[.]\d{1,18}$/.test(batch) ||
-    !(Number(batch) > 0 && Number(batch) <= 0.1)
-  )
-    throw Error('Invalid LP batch size')
-  save(lpFile, ['LP_BATCH_ETH=' + batch])
-}
+if (!existsSync(lpFile)) save(lpFile, ['LP_BATCH_ETH=' + lpBatch(batch).eth])
 const config = readFileSync(lpFile, 'utf8').trim()
-if (
-  !/^LP_BATCH_ETH=0[.]\d{1,18}$/.test(config) ||
-  !(Number(config.split('=')[1]) > 0 && Number(config.split('=')[1]) <= 0.1)
-)
+if (!config.startsWith('LP_BATCH_ETH='))
   throw Error('lp.env must contain only LP_BATCH_ETH')
+lpBatch(config.slice('LP_BATCH_ETH='.length))
 if (!fees.RELAY_OCT)
   appendFileSync(
     feeFile,

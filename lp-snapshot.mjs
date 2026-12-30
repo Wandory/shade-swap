@@ -1,4 +1,11 @@
-import { parseAbi, formatEther, formatUnits } from 'viem'
+import { lpBatch } from './lp-config.js'
+import {
+  isAddress,
+  zeroAddress,
+  parseAbi,
+  formatEther,
+  formatUnits,
+} from 'viem'
 import { pool, token } from './engine.js'
 import vault from './contracts/LiquidityVault.json' with { type: 'json' }
 
@@ -17,8 +24,9 @@ export function lpSnapshot(
   client,
   { address = defaultAddress, batch = '0.01', start = 26743783n } = {},
 ) {
-  if (!(Number(batch) > 0 && Number(batch) <= 0.1))
-    throw Error('Invalid LP threshold')
+  batch = lpBatch(batch).eth
+  if (!isAddress(address) || address.toLowerCase() === zeroAddress)
+    throw Error('Invalid LP vault')
   const seen = new Set()
   let next = BigInt(start),
     events = [],

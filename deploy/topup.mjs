@@ -17,6 +17,7 @@ import { investment, verifyVault } from '../liquidity.mjs'
 import { market } from '../engine.js'
 import { check, checkCaps } from '../ethereum.js'
 import { balance as octBalance, unpaused, validOct } from '../octra.js'
+import { lpBatch } from '../lp-config.js'
 import { planTopup, planOct } from '../topup.js'
 const env = process.env
 const transport = http(env.ETH_RPC || 'https://ethereum-rpc.publicnode.com')
@@ -76,8 +77,7 @@ else {
 
 async function addLiquidity() {
   const address = env.LIQUIDITY_VAULT
-  const amount = parseUnits(env.LP_BATCH_ETH || '0.01', 18)
-  check(amount > 0n && amount <= parseUnits('0.1', 18), 'Invalid batch size')
+  const amount = lpBatch(env.LP_BATCH_ETH).wei
   if ((await client.getBalance({ address })) < amount) return
   await verifyVault(client, address, account.address)
   const tx = await investment(client, address, amount)

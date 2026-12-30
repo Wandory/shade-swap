@@ -197,6 +197,16 @@ async function settled(ticket, step, job) {
   }
   return null
 }
+export function replacementFees(price, old, budget, pendingNonce) {
+  const over = (old.maxFeePerGas ?? old.gasPrice) * old.gas > budget
+  if (over)
+    check(
+      pendingNonce <= (old.nonce ?? 0),
+      'Waiting for the previous transaction to clear before applying the gas limit.',
+      { retry: true },
+    )
+  return feesFor(price, old.gas, budget, over ? undefined : old)
+}
 // Nodes drop transactions that were priced too low. Send the last one again, or
 // sign it again with the same nonce and a higher price.
 async function revive(ticket, step, job, budget) {
@@ -243,7 +253,7 @@ async function revive(ticket, step, job, budget) {
     'Ethereum gas went up. Wait for the gas price to drop.',
     { retry: true },
   )
-  const fresh = feesFor(price, old.gas, budget, old)
+  const fresh = replacementFees(price, old, budget, pendingNonce)
   check(
     fresh.maxFeePerGas * old.gas <= balance,
     'Waiting for the operator balance',
@@ -703,8 +713,13 @@ async function relay(j, statusOnly = false) {
   if (!done) {
     if (statusOnly) return null
     const lost = db.prepare('SELECT 1 FROM outbox WHERE hash=?').get(old.hash)
-    if (lost) return retryLost(old)
-    return revive(ticket, step, old, await budgetFor(j, step))
+    const budget = await budgetFor(j, step)
+    if (lost) {
+      const tx = parseTransaction(old.wire)
+      if ((tx.maxFeePerGas ?? tx.gasPrice) * tx.gas <= budget)
+        return retryLost(old)
+    }
+    return revive(ticket, step, old, budget)
   }
   const { hash, receipt: r } = done
   acknowledged(old.hash)
@@ -793,7 +808,7 @@ const analyticsClient = createPublicClient({
 })
 const readMarket = marketSnapshot(analyticsClient)
 const readLP = lpSnapshot(analyticsClient, {
-  address: vault,
+  address: env.LIQUIDITY_VAULT || undefined,
   batch: env.LP_BATCH_ETH,
   start: env.LP_START_BLOCK,
 })

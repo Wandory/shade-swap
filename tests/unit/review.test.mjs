@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { keccak256, parseTransaction } from 'viem'
 import { depositReserve, spendable, sendBack } from '../../deposit.js'
+import { lpBatch } from '../../lp-config.js'
 import { lpSnapshot } from '../../lp-snapshot.mjs'
 import { orderExpiry, followPayout, incomingOrder } from '../../intents.js'
 import { recover } from '../../recovery.js'
@@ -44,6 +45,20 @@ test('payment closes at the earliest provider limit', () => {
   assert.equal(orderExpiry(req, q), Date.parse(q.timeWhenInactive))
   delete q.timeWhenInactive
   assert.equal(orderExpiry(req, q), Date.parse(q.deadline))
+})
+test('LP signer and snapshot use the same decimal threshold', () => {
+  assert.deepEqual(lpBatch('0.0300'), { wei: 30000000000000000n, eth: '0.03' })
+  for (const batch of [
+    '1e-2',
+    '0.0000000000000000001',
+    '0.100000000000000001',
+    '0.0',
+    '',
+  ]) {
+    assert.throws(() => lpBatch(batch))
+    assert.throws(() => lpSnapshot({}, { batch }))
+  }
+  assert.throws(() => lpSnapshot({}, { address: 'bad' }))
 })
 test('LP requests share one slow read and ignore duplicate position logs', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 })

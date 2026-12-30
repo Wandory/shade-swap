@@ -2247,7 +2247,7 @@ function progress(id, error = '') {
   }
   const completed = j.step === 'done' && j.paid && !pendingExit(j)
   let leftover
-  if (completed && j.deposit && j.owner)
+  if ((completed || (j.step === 'done' && j.recovered)) && j.deposit && j.owner)
     leftover = button('Check leftover ETH', async () => {
       try {
         await navigator.locks.request('veil:' + id, async () => {
@@ -2420,11 +2420,19 @@ function progress(id, error = '') {
         try {
           const hash = replacement.value.trim()
           check(/^0x[0-9a-f]{64}$/i.test(hash), 'Check the hash.')
-          const candidate = structuredClone(j)
-          candidate.recoverHash = hash
-          const receipt = await client.getTransactionReceipt({ hash })
-          check(receipt.status === 'success', 'Replacement is not confirmed.')
-          await recover(candidate, client, provider, () => persist(candidate))
+          await navigator.locks.request('veil:' + id, async () => {
+            const candidate = load(id)
+            check(
+              candidate?.recoverHash === j.recoverHash &&
+                candidate.rev === j.rev,
+              'Reopen the swap.',
+            )
+            candidate.recoverHash = hash
+            const receipt = await client.getTransactionReceipt({ hash })
+            check(receipt.status === 'success', 'Replacement is not confirmed.')
+            await recover(candidate, client, provider, () => persist(candidate))
+            if (candidate.step === 'done') await finishRecovery(candidate)
+          })
           progress(id)
         } catch (e) {
           toast('Check recovery', errorText(e), 'warn')
@@ -2583,6 +2591,10 @@ function paintRun(j) {
 // the user's own wallet can.
 // Collecting wOCT is a single transaction of the user. Follow it to the end and
 // say that the money has arrived.
+async function finishRecovery(j) {
+  if (!j.marketExit) await erase(j.id)
+  await clearDeposit(j.id)
+}
 const collecting = new Set()
 async function followRecovery(id) {
   if (collecting.has(id)) return
@@ -2612,7 +2624,7 @@ async function followRecovery(id) {
         return
       }
       if (now.step === 'done') {
-        if (!now.marketExit) await erase(id)
+        await finishRecovery(now)
         redraw()
         toast(
           'OCT collected',
@@ -2822,7 +2834,11 @@ async function run(id) {
           if (
             left?.step === 'entry' &&
             !left.pending &&
-            (left.deposit || e.code === 4001)
+            (left.deposit ||
+              e.code === 4001 ||
+              (e instanceof Notice &&
+                !e.retry &&
+                /quote expired|terms changed/i.test(e.message)))
           ) {
             if (left.deposit) near.handed(id, false)
             else await erase(id)

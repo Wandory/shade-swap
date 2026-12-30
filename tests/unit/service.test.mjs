@@ -229,8 +229,27 @@ test('operator only funds the verified route, uses one nonce per stage and never
       FEE_ADDRESS: addr(4),
       ETH_RPC: 'https://fixture.invalid',
     })
-    const { enqueue, quote, allowed, feesFor, purgeSettled, activeReserves } =
-      await import('../../service.mjs')
+    const {
+      enqueue,
+      quote,
+      allowed,
+      feesFor,
+      replacementFees,
+      purgeSettled,
+      activeReserves,
+    } = await import('../../service.mjs')
+    const legacy = {
+      nonce: 1,
+      gas: 120000n,
+      maxFeePerGas: 900n,
+      maxPriorityFeePerGas: 31n,
+    }
+    assert.throws(
+      () => replacementFees(300n, legacy, 40000000n, 2),
+      (err) => err.retry === true,
+    )
+    const capped = replacementFees(300n, legacy, 40000000n, 1)
+    assert(capped.maxFeePerGas * legacy.gas <= 40000000n)
     const cap = 5000000n
     const limit = 600000n
     assert(feesFor(7n, limit, cap).maxFeePerGas * limit <= cap)
