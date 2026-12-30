@@ -197,15 +197,49 @@ export function mountPages($, near, finishedAt) {
           '</a>',
       )
       .join('') +
-    '</div><small hidden id="noDocs">No matching topics</small></aside><select aria-label="Jump to topic" id="docJump">' +
-    chapters
-      .map(([id, title]) => '<option value="' + id + '">' + title + '</option>')
-      .join('') +
-    '</select>'
+    `</div><small hidden id="noDocs">No matching topics</small></aside>
+    <div class="chapterBar" role="navigation" aria-label="Documentation">
+      <button id="topics" aria-haspopup="dialog">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 5h1m4 0h9M3 10h1m4 0h9M3 15h1m4 0h9"/></svg>
+        <span id="topicName"></span>
+      </button>
+      <button id="prevTopic" aria-label="Previous topic"></button>
+      <button id="nextTopic" aria-label="Next topic"></button>
+      <div class="chapterTrack"><div id="chapterProgress"></div></div>
+    </div>`
   const links = [...docs.querySelectorAll('.docLinks a')],
     blocks = [...docs.querySelectorAll('.chapter')]
-  const search = $('docSearch'),
-    jump = $('docJump')
+  const search = $('docSearch')
+  const contents = docs.querySelector('.contents')
+  const sheet = document.createElement('dialog')
+  sheet.className = 'topicSheet'
+  sheet.setAttribute('aria-label', 'Documentation topics')
+  sheet.innerHTML = '<button aria-label="Close topics">×</button>'
+  document.body.append(sheet)
+  function closeTopics() {
+    if (!sheet.open) return
+    sheet.close()
+    docs.append(contents)
+    search.value = ''
+    search.oninput()
+  }
+  sheet.querySelector('button').onclick = closeTopics
+  sheet.oncancel = closeTopics
+  sheet.onclick = (event) => {
+    const link = event.target.closest('a')
+    if (link) {
+      closeTopics()
+      if (link.hash === location.hash) navigate()
+    } else if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top)
+      closeTopics()
+  }
+  matchMedia('(max-width:850px)').addEventListener('change', closeTopics)
+  $('topics').onclick = () => {
+    sheet.append(contents)
+    sheet.showModal()
+    const list = links[active].parentElement
+    list.scrollTop = links[active].offsetTop - list.clientHeight / 2
+  }
   search.oninput = () => {
     const q = search.value.trim().toLowerCase()
     links.forEach(
@@ -216,11 +250,9 @@ export function mountPages($, near, finishedAt) {
   search.onkeydown = (e) => {
     if (e.key === 'Enter') links.find((a) => !a.hidden)?.click()
   }
-  jump.onchange = () => {
-    location.hash = 'docs/' + jump.value
-    navigate()
-  }
   let active = -1
+  $('prevTopic').onclick = () => links[active - 1]?.click()
+  $('nextTopic').onclick = () => links[active + 1]?.click()
   function highlight() {
     if (docs.hidden) return
     const i =
@@ -236,13 +268,18 @@ export function mountPages($, near, finishedAt) {
       if (j === i) a.setAttribute('aria-current', 'location')
       else a.removeAttribute('aria-current')
     })
-    jump.value = chapters[i][0]
+    $('topicName').textContent = chapters[i][1]
+    $('topics').setAttribute('aria-label', 'All topics, ' + (i + 1) + ' of ' + chapters.length + ', ' + chapters[i][1])
+    $('prevTopic').disabled = i === 0
+    $('nextTopic').disabled = i === chapters.length - 1
+    $('chapterProgress').style.width = ((i + 1) / chapters.length) * 100 + '%'
     const list = links[i].parentElement
     if (!links[i].hidden)
       list.scrollTop = links[i].offsetTop - list.clientHeight / 2
   }
   window.addEventListener('scroll', highlight, { passive: true })
   function navigate() {
+    closeTopics()
     const [tab, id] = location.hash
       .replace(/^#activity$/, '#analytics')
       .split('/')
