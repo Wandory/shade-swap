@@ -1664,7 +1664,7 @@ export function mount({
             state: end && s !== 'SUCCESS' ? 'Needs you' : 'Swap to ETH',
             hint:
               end && s !== 'SUCCESS'
-                ? 'Open Veil to continue'
+                ? 'Open Shade Swap to continue'
                 : 'About 25 min left',
             step: 0,
             total: 5,
@@ -1746,7 +1746,7 @@ export function mount({
       setFloat({
         title: units(q.amountIn, a) + ' → ' + short(job.plan.dest),
         state: 'Needs you',
-        hint: 'Open Veil to continue',
+        hint: 'Open Shade Swap to continue',
         step: 0,
         total: 5,
         tone: 'stop',

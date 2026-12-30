@@ -4,6 +4,16 @@ import { el } from './ui.js'
 let win = null
 let parts = null
 let latest = null
+let closeTimer
+export function payoutFloat(pending, network, symbol) {
+  if (pending === 'Delivering via NEAR Intents')
+    return { state: 'Delivering to ' + network, hint: 'NEAR Intents · Keep this tab open', tone: '' }
+  if (pending === 'Updating payout quote')
+    return { state: 'Updating payout quote', hint: 'Automatic retry · Keep this tab open', tone: '' }
+  if (pending)
+    return { state: 'Needs you', hint: 'Open Shade Swap to continue', tone: 'stop' }
+  return { state: 'Swap complete', hint: symbol + ' delivered on ' + network, tone: 'done' }
+}
 export const canFloat = () => 'documentPictureInPicture' in window
 export const floating = () => !!win
 function paint() {
@@ -16,10 +26,13 @@ function paint() {
   parts.ring.style.strokeDashoffset = 1 - Math.min(1, (step + 0.5) / total)
 }
 export function setFloat(next) {
+  clearTimeout(closeTimer)
   latest = next
   paint()
+  if (next.tone === 'done') closeTimer = setTimeout(closeFloat, 20000)
 }
 export function closeFloat() {
+  clearTimeout(closeTimer)
   win?.close()
   win = null
 }
@@ -39,7 +52,7 @@ export async function openFloat(onChange = () => {}) {
   }
   win = next
   const doc = win.document
-  doc.title = 'Veil'
+  doc.title = 'Shade Swap'
   for (const link of document.querySelectorAll('link[rel=stylesheet]')) {
     const copy = doc.createElement('link')
     copy.rel = 'stylesheet'

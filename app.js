@@ -54,7 +54,7 @@ import {
   restoreKeys,
   depositKey,
 } from './vault.js'
-import { canFloat, floating, setFloat, openFloat, closeFloat } from './float.js'
+import { canFloat, floating, setFloat, openFloat, closeFloat, payoutFloat } from './float.js'
 import {
   localWallet,
   depositAddress,
@@ -1593,6 +1593,7 @@ async function retryExit(id) {
             if (!saved || saved.rev !== j.rev) return
             saved.exitError = errorText(e)
             persist(saved)
+            if (activeId === id) floatJob(saved)
             if (view === id && modal.open) progress(id)
             toast(
               'Check payout order',
@@ -1610,6 +1611,7 @@ async function retryExit(id) {
   )
 }
 function followExit(j) {
+  if (activeId === j.id) floatJob(j)
   if (
     j.marketExit &&
     (!j.forwarded || near.jobModel(j).exit.status === 'REFUNDED')
@@ -1618,7 +1620,11 @@ function followExit(j) {
 
   near
     .followExit(j, (status) => {
-      if (activeId === j.id) displayRoute(near.jobModel(j))
+      if (activeId === j.id) {
+        displayRoute(near.jobModel(j))
+        floatJob(j)
+        note(pendingExit(j) || labels.done)
+      }
       if (view === j.id && modal.open && $('content').querySelector('.stage'))
         progress(j.id)
       if (status === 'REFUNDED' && j.marketExit) {
@@ -1780,10 +1786,17 @@ const headline = (j) =>
 // Three short lines: what, where it is, how long. No step names or hashes.
 function floatJob(j, problem = '') {
   if (!j) return closeFloat()
-  if (!problem) problem = pendingExit(j)
   const done = j.step === 'done',
     extra = j.ingress ? 1 : 0,
     { minutes, slow } = pace(j)
+  if (done && j.onward && j.paid && !problem) {
+    const result = payoutFloat(pendingExit(j), j.onward.network, j.onward.symbol)
+    const total = phases.length + extra + 1
+    return setFloat({
+      title: headline(j), ...result, total,
+      step: result.tone === 'done' ? total : total - 1,
+    })
+  }
   setFloat({
     title: headline(j),
     state: problem
@@ -1792,7 +1805,7 @@ function floatJob(j, problem = '') {
         ? 'Swap complete'
         : phases[phaseOf(j.step)][0],
     hint: problem
-      ? 'Open Veil to continue'
+      ? 'Open Shade Swap to continue'
       : done
         ? 'ETH was paid out'
         : 'About ' + minutes + ' min left' + (slow ? ' · slow' : ''),
@@ -2722,7 +2735,7 @@ async function followRecovery(id) {
           'OCT collected',
           units(now.recovered) + ' wOCT arrived at ' + short(now.dest),
         )
-        return notify('Your OCT has arrived', 'Open Veil to see the details.')
+        return notify('Your OCT has arrived', 'Open Shade Swap to see the details.')
       }
       if (!now.recoverHash) return redraw()
       await new Promise((r) => setTimeout(r, 4000))
@@ -2944,7 +2957,6 @@ async function run(id) {
     cool()
     running = null
     floatJob(load(id), failure || (paused ? 'Paused.' : ''))
-    if (!failure) setTimeout(() => running || closeFloat(), 20000)
     paintRun(null)
     // Nothing was sent: leave no unfinished record behind.
     const left = load(id)
@@ -2977,7 +2989,7 @@ async function run(id) {
     if (view === id && modal.open) progress(id, failure)
     if (failure) {
       toast('The swap needs you', failure, 'warn')
-      notify('Your swap needs you', 'Open Veil to continue.')
+      notify('Your swap needs you', 'Open Shade Swap to continue.')
     } else if (pending) {
       const hint =
         left.v === 3
@@ -2988,7 +3000,7 @@ async function run(id) {
       notify(pending, hint)
     } else if (done) {
       toast('Swap complete', 'ETH was paid to the recipient.')
-      notify('Swap complete', 'Open Veil to see the details.')
+      notify('Swap complete', 'Open Shade Swap to see the details.')
     } else toast('Paused', 'Continue from History at any time.', 'info')
   }
 }
@@ -3160,7 +3172,7 @@ const near = mount({
   agree,
   onArrive: () => {
     toast('ETH arrived', 'Confirm the private part in your wallet.')
-    notify('Your ETH arrived', 'Open Veil to continue the swap.')
+    notify('Your ETH arrived', 'Open Shade Swap to continue the swap.')
   },
   getTolerance: () => tolerance,
   account: () => account,

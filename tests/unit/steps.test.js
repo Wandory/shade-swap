@@ -2,6 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { routeSteps } from '../../steps.js'
 import { sequence } from '../../workflow.js'
+import { payoutFloat } from '../../float.js'
+test('automatic payout and retry stay active until success or manual action', () => {
+  const show = pending => payoutFloat(pending, 'Robinhood', 'ETH')
+  assert.equal(show('Delivering via NEAR Intents').tone, '')
+  assert.equal(show('Updating payout quote').tone, '')
+  assert.equal(show('Check payout order').tone, 'stop')
+  assert.equal(show('NEAR Intents refunded').tone, 'stop')
+  assert.equal(show('').tone, 'done')
+  assert.equal(show('').hint, 'ETH delivered on Robinhood')
+})
 const entry = { network: 'Base', symbol: 'USDC' }
 const exit = { symbol: 'BTC' }
 const confirmed = (rows) => rows.filter((r) => r.state === 'complete').length
