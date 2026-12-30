@@ -9,6 +9,7 @@ Group=veil
 WorkingDirectory=/opt/veil
 EnvironmentFile=/etc/veil/env
 Environment=HOST=127.0.0.1 PORT=4173 VEIL_DB=/var/lib/veil/veil.sqlite
+EnvironmentFile=-/etc/veil/lp.env
 ExecStart=/usr/local/bin/node service.mjs
 Restart=always
 RestartSec=3

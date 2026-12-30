@@ -1,3 +1,4 @@
+import { gasFee } from './route.js'
 // Local breakdowns never leave the browser. Do not retain identifiers here.
 export function localMetrics(store, finishedAt) {
   const input = new Map(),
@@ -26,7 +27,7 @@ export function localMetrics(store, finishedAt) {
       add(output, b, value)
       n++
       volume += value
-      fees += (Number(j.fee) || 0) / 1e18
+      fees += (j.fee ? Number(gasFee(j)) : 0) / 1e18
       const t = j.times || {}
       const marks = [
         t.entry || j.created,

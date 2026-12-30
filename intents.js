@@ -159,6 +159,13 @@ export function flow(path, step) {
   return row
 }
 const prefix = 'veil.near.'
+export function orderExpiry(req, q) {
+  return Math.min(
+    Date.parse(req.deadline),
+    Date.parse(q.deadline),
+    q.timeWhenInactive ? Date.parse(q.timeWhenInactive) : Infinity,
+  )
+}
 const states = {
   PENDING_DEPOSIT: 'Waiting for payment',
   KNOWN_DEPOSIT_TX: 'Payment detected',
@@ -514,7 +521,17 @@ export function mount({
   }
   const spendable = () => {
     const n = held(pair[0])
-    return n ? { n, decimals: pair[0].decimals, native: native(pair[0]) } : null
+    return n
+      ? {
+          n,
+          decimals: pair[0].decimals,
+          native: native(pair[0]),
+          network:
+            !pair[0].contractAddress && chainId(pair[0].blockchain)
+              ? pair[0].blockchain
+              : null,
+        }
+      : null
   }
   // A live estimate for any pair, before addresses are entered. The outer legs
   // use list prices; the exact 1Click quote comes with the swap.
@@ -1075,6 +1092,22 @@ export function mount({
     const order = j.retry?.order || j.order
     if (!j.forwarded || !order || watching.has(order.id)) return
     const key = 'veil.status.' + order.id
+    const expired = () => {
+      if (
+        Date.now() <
+        (order.expiry || orderExpiry(order.req, order.q)) + 60000
+      )
+        return false
+      if (
+        ![null, 'PENDING_DEPOSIT', 'EXPIRED'].includes(
+          localStorage.getItem(key),
+        )
+      )
+        return false
+      localStorage.setItem(key, 'EXPIRED')
+      changed('EXPIRED')
+      return true
+    }
     watching.add(order.id)
     try {
       const depositAddress = order.q.depositAddress
@@ -1096,7 +1129,11 @@ export function mount({
               Object.hasOwn(states, data.status),
           )
         } catch {
-          if (Date.now() > Date.parse(order.req.deadline) + 86400000) break
+          if (
+            expired() ||
+            Date.now() > Date.parse(order.req.deadline) + 86400000
+          )
+            break
           await new Promise((resolve) => setTimeout(resolve, 15000))
           continue
         }
@@ -1110,7 +1147,11 @@ export function mount({
           localStorage.setItem('veil.delivered.' + order.id, String(Date.now()))
         localStorage.setItem(key, status)
         if (previous !== status || terminal) changed(status)
-        if (terminal || Date.now() > Date.parse(order.req.deadline) + 86400000)
+        if (
+          terminal ||
+          expired() ||
+          Date.now() > Date.parse(order.req.deadline) + 86400000
+        )
           break
         await new Promise((resolve) => setTimeout(resolve, 10000))
       }
@@ -1229,7 +1270,7 @@ export function mount({
         q = await quote(live)
       check(
         typeof q.depositAddress === 'string' &&
-          Date.parse(q.deadline) > Date.now(),
+          orderExpiry(live, q) > Date.now() + 60000,
         'The order could not be created. Try again.',
       )
       address(q.depositAddress, a)
@@ -1331,6 +1372,10 @@ export function mount({
       check(
         !JSON.parse(localStorage.getItem(prefix + job.id))?.sent,
         'Check your payment history.',
+      )
+      check(
+        orderExpiry(req, q) > Date.now() + 60000,
+        'Order expired or closing soon. Request a fresh quote.',
       )
       record(true)
       let hash
@@ -1458,11 +1503,7 @@ export function mount({
       wave.deep.append(first)
     } else into().append(box)
     into().append(pay)
-    const expiry = Math.min(
-      Date.parse(q.deadline),
-      Date.parse(req.deadline),
-      q.timeWhenInactive ? Date.parse(q.timeWhenInactive) : Infinity,
-    )
+    const expiry = orderExpiry(req, q)
     const refreshPath = intentBoard(job, steps, expiry, chains)
     const params = new URLSearchParams({ depositAddress: q.depositAddress })
     if (q.depositMemo != null) params.set('depositMemo', q.depositMemo)
@@ -1755,7 +1796,7 @@ export function mount({
         .find(
           (o) =>
             o.plan?.stage === 'in' &&
-            o.sent &&
+            (o.sent || !chainId(o.a?.blockchain) || o.q?.depositMemo != null) &&
             !o.continued &&
             Date.now() - o.created < 86400000 &&
             !['FAILED', 'REFUNDED'].includes(

@@ -126,7 +126,7 @@ const chapters = [
     'liquidity',
     'Liquidity fee and vault',
     `
-<p>Shade Swap charges 0.5% once on the ETH entering the private route. For a swap starting on another network, this is the ETH left after conversion and the deposit gas reserve. The contract rounds down to whole wei. There is no second liquidity fee at payout.</p>
+<p>Shade Swap charges 0.5% once on the ETH entering the private route. For a swap starting on another network, this is the ETH left after conversion and the deposit gas reserve. After a completed external deposit, open History and choose Check leftover ETH to return any spendable gas balance to the original Ethereum account. This is a public transfer and requires the original wallet signature. The contract rounds down to whole wei. There is no second liquidity fee at payout.</p>
 <div class="docFigure"><b>Example deposit</b><div class="trunk">0.1 ETH × 0.5% = 0.0005 ETH to the vault</div><small>The gas and relay budget comes out of the remaining 0.0995 ETH before the wOCT purchase.</small></div>
 <h3>How the pool gets funded</h3>
 <ol><li>The entry contract sends the entire liquidity fee to the Ethereum vault.</li><li>The fee wallet runs a scheduled check. Once the vault holds at least 0.01 ETH, the wallet can trigger a batch. High gas costs, limited operating funds or price movement can delay it.</li><li>The vault swaps roughly half the batch for wOCT and pairs it with ETH in a new full-range Uniswap v4 position. The fee wallet pays gas separately. Trading costs and rounding affect the amount added. Leftover ETH and wOCT carry over.</li></ol>
@@ -139,7 +139,7 @@ const chapters = [
     'Privacy and storage',
     `
 <p>The private step removes the ordinary public transfer from A directly to B. It does not make a swap untraceable. An observer can compare amounts and timing at encryption and decryption, especially when few other transfers occur.</p>
-<h3>Who can see what?</h3><ul><li><b>Public chains.</b> Deposits, fees, bridge activity, public balance changes, contract deployments and payouts leave records. Reusing an address adds another link.</li><li><b>Relay.</b> A relay request includes both Octra addresses, the Ethereum source and payout target, route terms and entry hash. The service can associate those legs. It keeps operational records including quotes, jobs and signed transaction attempts.</li><li><b>NEAR Intents.</b> The provider sees the orders it handles, including the relevant deposit, recipient and refund instructions.</li><li><b>Network providers.</b> RPC services can observe requests, network metadata and addresses queried for balances. A wallet or extension can also observe interactions.</li></ul>
+<h3>Who can see what?</h3><ul><li><b>Public chains.</b> Deposits, fees, bridge activity, public balance changes, contract deployments and payouts leave records. Reusing an address adds another link.</li><li><b>Relay.</b> A relay request includes both Octra addresses, the Ethereum source and payout target, route terms and entry hash. The service can associate those legs. It keeps operational records including quotes, jobs and signed transaction attempts. After the relay records a confirmed settlement, these records are eligible for deletion after 30 days during quote refresh. Older records without a settlement timestamp and unfinished orders may remain longer. This does not cover backups or aggregate statistics.</li><li><b>NEAR Intents.</b> The provider sees the orders it handles, including the relevant deposit, recipient and refund instructions.</li><li><b>Network providers.</b> RPC services can observe requests, network metadata and addresses queried for balances. A wallet or extension can also observe interactions.</li></ul>
 <h3>What stays on this device?</h3><p>History uses local browser storage and normally survives a refresh. IndexedDB stores pending signed transactions and an encrypted copy of unfinished route keys. A non-exportable AES-GCM key in the same browser protects the saved copy. This does not protect against a compromised browser or malicious code running with site access.</p>
 <p>Clearing site data can remove your ability to resume. Deleting a record does not erase public chain data or the relay’s operational records. Keep screenshots, backups and full route details private.</p>`,
   ],
@@ -230,7 +230,10 @@ export function mountPages($, near, finishedAt) {
     if (link) {
       closeTopics()
       if (link.hash === location.hash) navigate()
-    } else if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top)
+    } else if (
+      event.target === sheet &&
+      event.clientY < sheet.getBoundingClientRect().top
+    )
       closeTopics()
   }
   matchMedia('(max-width:850px)').addEventListener('change', closeTopics)
@@ -269,7 +272,15 @@ export function mountPages($, near, finishedAt) {
       else a.removeAttribute('aria-current')
     })
     $('topicName').textContent = chapters[i][1]
-    $('topics').setAttribute('aria-label', 'All topics, ' + (i + 1) + ' of ' + chapters.length + ', ' + chapters[i][1])
+    $('topics').setAttribute(
+      'aria-label',
+      'All topics, ' +
+        (i + 1) +
+        ' of ' +
+        chapters.length +
+        ', ' +
+        chapters[i][1],
+    )
     $('prevTopic').disabled = i === 0
     $('nextTopic').disabled = i === chapters.length - 1
     $('chapterProgress').style.width = ((i + 1) / chapters.length) * 100 + '%'

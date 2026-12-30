@@ -11,7 +11,14 @@ import {
   encodeFunctionData,
   parseTransaction,
 } from 'viem'
-import { Entry, Payout, entryPlan, payout, proxy, settleFor } from '../../route.js'
+import {
+  Entry,
+  Payout,
+  entryPlan,
+  payout,
+  proxy,
+  settleFor,
+} from '../../route.js'
 import { bridgeAbi } from '../../ethereum.js'
 import { bridge, token } from '../../engine.js'
 const encode = (params, ...values) =>
@@ -61,7 +68,7 @@ test('operator only funds the verified route, uses one nonce per stage and never
         topups.push(params[0])
         return { tx_hash: expectedHash }
       case 'octra_transaction':
-        if (!topups.length) return null
+        if (topups.length < 2) return null
         return { status: 'confirmed', epoch: '10' }
       case 'contract_call':
         return { result: '0' }
@@ -214,7 +221,39 @@ test('operator only funds the verified route, uses one nonce per stage and never
       FEE_ADDRESS: addr(4),
       ETH_RPC: 'https://fixture.invalid',
     })
-    const { enqueue, quote, allowed } = await import('../../service.mjs')
+    const { enqueue, quote, allowed, feesFor, purgeSettled } = await import(
+      '../../service.mjs'
+    )
+    const cap = 5000000n
+    const limit = 600000n
+    assert(feesFor(7n, limit, cap).maxFeePerGas * limit <= cap)
+    assert.throws(
+      () =>
+        feesFor(7n, limit, cap, { maxFeePerGas: 8n, maxPriorityFeePerGas: 1n }),
+      /gas went up/,
+    )
+    const { DatabaseSync } = await import('node:sqlite')
+    const tmp = new DatabaseSync(':memory:')
+    for (const table of [
+      'attempts',
+      'jobs',
+      'quotes',
+      'settled_at',
+      'promised',
+    ])
+      tmp.exec('CREATE TABLE ' + table + '(ticket TEXT, at INTEGER)')
+    tmp.exec(
+      "INSERT INTO settled_at VALUES('settled',0),('open',0),('recent',1000000000); INSERT INTO promised VALUES('open',0); INSERT INTO quotes VALUES('settled',0),('open',0),('recent',0),('unknown',0)",
+    )
+    purgeSettled(tmp, 31 * 86400000)
+    assert.deepEqual(
+      tmp
+        .prepare('SELECT ticket FROM quotes ORDER BY ticket')
+        .all()
+        .map((row) => row.ticket),
+      ['open', 'recent', 'unknown'],
+    )
+    tmp.close()
     // One address cannot flood the service, and does not affect another.
     const asks = (ip, n, at) =>
       Array.from({ length: n }, () => allowed(ip, '/service/prepare', at))
@@ -323,6 +362,12 @@ test('operator only funds the verified route, uses one nonce per stage and never
         assert.deepEqual(late, { hash: again.hash, confirmed: true })
         broadcasts.shift()
       }
+      if (step === 'fund') {
+        Date.now = () => clock() + 63000
+        const resubmitted = await enqueue({ ...command })
+        assert.equal(resubmitted.confirmed, false)
+        assert.deepEqual(topups[0], topups[1])
+      }
       const done = await enqueue({ ...command })
       assert(done.confirmed)
       if (step === 'fund')
@@ -330,7 +375,7 @@ test('operator only funds the verified route, uses one nonce per stage and never
           enqueue({ ...command, octB: 'oct' + 'C'.repeat(44) }),
         )
     }
-    assert.equal(topups.length, 1)
+    assert.equal(topups.length, 2)
     assert.equal(topups[0].to_, j.octB)
     assert.equal(topups[0].amount, j.funding)
     assert.equal(broadcasts.length, 3)

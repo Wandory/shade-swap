@@ -24,7 +24,11 @@ fi
 id veil >/dev/null 2>&1 || useradd --system --home /opt/veil --shell /usr/sbin/nologin veil
 id veil-fees >/dev/null 2>&1 || useradd --system --home /nonexistent --shell /usr/sbin/nologin veil-fees
 mkdir -p /opt/veil /etc/veil && chmod 700 /etc/veil
-rsync -a --delete --exclude '.git' --exclude '.env*' --exclude node_modules --exclude '*.sqlite*' --exclude '.veil-pilot' ./ /opt/veil/
+test -x /usr/local/bin/node || { echo "Missing systemd Node runtime"; exit 1; }
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+test -s dist/index.html && test -s dist/rabby.html && test -d dist/assets || exit 1
+rsync -a --delay-updates --delete-delay --exclude '.git' --exclude '.env*' --exclude node_modules --exclude '*.sqlite*' --exclude '.veil-pilot' ./ /opt/veil/
 (cd /opt/veil && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 chown -R root:root /opt/veil && chmod -R a+rX /opt/veil
 (cd /opt/veil && node deploy/keys.mjs)

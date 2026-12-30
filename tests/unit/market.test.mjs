@@ -24,6 +24,12 @@ function setup() {
     getTransactionCount: async () => 0,
     getCode: async () => undefined,
     getTransactionReceipt: async () => undefined,
+    waitForTransactionReceipt: async ({ hash }) => ({
+      status: 'success',
+      transactionHash: hash,
+      from: j.dest,
+      to: saved.retry.order.q.depositAddress,
+    }),
     sendRawTransaction: async ({ serializedTransaction: wire }) => {
       assert.equal(saved.retry.wire, wire)
       wires.push(wire)
@@ -77,6 +83,15 @@ test('lost RPC response and reload reuse one signed payment', async () => {
   assert.equal(tx.value + tx.gas * tx.gasPrice, BigInt(j.paid))
   assert.equal(tx.chainId, 1)
   await assert.rejects(run(saved()), /confirmed refund/)
+})
+test('an accepted retry without a receipt stays unconfirmed', async () => {
+  const { run, j, saved, client } = setup()
+  await assert.rejects(run(j), /lost response/)
+  client.waitForTransactionReceipt = async () => {
+    throw Error('still pending')
+  }
+  await assert.rejects(run(saved()), /still pending/)
+  assert.equal(saved().forwarded, false)
 })
 test('confirmed transfer after lost response is never broadcast again', async () => {
   const { j, run, client, wires, saved } = setup()

@@ -19,6 +19,7 @@ import {
   formatEther,
   formatUnits,
   isAddress,
+  keccak256,
   toHex,
   zeroAddress,
 } from 'viem'
@@ -60,10 +61,12 @@ import {
   checkDeposit,
   clearDeposit,
   spendable,
+  depositReserve,
   sendBack,
 } from './deposit.js'
 import {
   gasFee,
+  Entry,
   liquidityFee,
   netInput,
   feeFor,
@@ -290,6 +293,28 @@ for (const button of $('parts').children)
       if (!gas || n <= 0n)
         return note('There is not enough ETH to cover gas.', 'warn')
     }
+    if (max && !have.native && have.network) {
+      try {
+        await switchTo(provider, have.network)
+        const price = BigInt(await walletCall('eth_gasPrice', []))
+        const estimate = BigInt(
+          await walletCall('eth_estimateGas', [
+            { from: account, to: account, value: '0x1' },
+          ]),
+        )
+        n -= price * estimate * 2n
+        check(
+          n > 0n && price > 0n && estimate > 0n,
+          'Not enough balance for network gas.',
+        )
+        check(
+          near.spendable()?.network === have.network,
+          'The network changed. Try again.',
+        )
+      } catch (e) {
+        return note(errorText(e), 'warn')
+      }
+    }
     $('amount').value = cut(formatUnits(n, have.decimals), max ? 8 : 6)
     near.clear()
   }
@@ -469,6 +494,13 @@ function showCosts({
         ],
       ].filter(Boolean),
     ),
+    Object.assign(document.createElement('small'), {
+      textContent:
+        'Deposit gas is separate. Unused service reserves are not refunded.' +
+        (lp > 0
+          ? ' The fee wallet owns the full-range wOCT/ETH positions funded by the liquidity fee.'
+          : ''),
+    }),
   )
   if (
     first &&
@@ -1010,11 +1042,12 @@ function persist(j) {
     !stored || stored.rev === j.rev,
     'This route was updated in another tab',
   )
-  j.rev = (j.rev || 0) + 1
+  const rev = (j.rev || 0) + 1
   // When each step began, for the timeline.
   j.times = { ...j.times }
   j.times[j.step] ??= Date.now()
-  localStorage.setItem(key(j.id), JSON.stringify(j))
+  localStorage.setItem(key(j.id), JSON.stringify({ ...j, rev }))
+  j.rev = rev
   if (activeId === j.id) displayRoute(near.jobModel(j))
 }
 function download(j) {
@@ -1489,6 +1522,7 @@ async function retryExit(id) {
         if (!j?.marketExit || !j.paid) return
         const refunded = near.jobModel(j).exit.status === 'REFUNDED'
         if (j.forwarded && !refunded) return followExit(j)
+        const exhausted = j.forwarded && refunded && j.retry?.nonce === 1
         try {
           validate(j)
           await restoreKeys(id)
@@ -1503,11 +1537,7 @@ async function retryExit(id) {
           if (view === id && modal.open) progress(id)
           return followExit(j)
         } catch (e) {
-          if (
-            i === 29 ||
-            !depositKey(id) ||
-            (j.retry?.nonce === 1 && refunded)
-          ) {
+          if (i === 29 || !depositKey(id) || exhausted) {
             const saved = load(id)
             if (!saved || saved.rev !== j.rev) return
             saved.exitError = errorText(e)
@@ -1690,6 +1720,7 @@ const headline = (j) =>
   short(j.onward?.recipient || j.dest)
 // Three short lines: what, where it is, how long. No step names or hashes.
 function floatJob(j, problem = '') {
+  if (!j) return closeFloat()
   if (!problem) problem = pendingExit(j)
   const done = j.step === 'done',
     extra = j.ingress ? 1 : 0,
@@ -2207,6 +2238,58 @@ function progress(id, error = '') {
     acts.append(own)
   }
   const completed = j.step === 'done' && j.paid && !pendingExit(j)
+  let leftover
+  if (completed && j.deposit && j.owner)
+    leftover = button('Check leftover ETH', async () => {
+      try {
+        await navigator.locks.request('veil:' + id, async () => {
+          const saved = load(id)
+          check(
+            saved?.step === 'done' &&
+              saved.deposit &&
+              eq(saved.source, j.source) &&
+              eq(saved.owner, j.owner),
+            'Reopen the swap.',
+          )
+          const balance = await client.getBalance({ address: saved.source })
+          const gas = 21000n * (((await client.getGasPrice()) * 12n) / 10n + 1n)
+          check(
+            balance > gas,
+            'Remaining ETH: ' +
+              formatEther(balance) +
+              '. A return would cost at least this much.',
+          )
+          if (
+            !confirm(
+              'Return leftover ETH to your original Ethereum account ' +
+                saved.owner +
+                '? Balance: ' +
+                formatEther(balance) +
+                ' ETH. Maximum fee: ' +
+                formatEther(gas) +
+                ' ETH. This transfer is public.',
+            )
+          )
+            return
+          try {
+            const key = await openKeys(
+              id,
+              await signFor(id, saved.owner, saved.host),
+            )
+            check(
+              eq(depositAddress(key), saved.source),
+              'Wrong deposit wallet.',
+            )
+            const { value } = await sendBack(key, client, saved.owner, gas)
+            toast('ETH returned', formatEther(value) + ' ETH')
+          } finally {
+            lock(id)
+          }
+        })
+      } catch (e) {
+        toast('Deposit wallet', errorText(e), 'warn')
+      }
+    })
   const orderButton = j.step === 'done' && j.paid && j.onward && near.exit(j)
   if (
     j.marketExit &&
@@ -2216,6 +2299,8 @@ function progress(id, error = '') {
       j.exitError || 'Check the provider status before recovering this wallet.',
       'warning',
     )
+    if (j.forwarded && !j.exitError)
+      button('Check payout status', () => followExit(j))
     if (j.exitError)
       button('Resume payout', async () => {
         try {
@@ -2296,6 +2381,56 @@ function progress(id, error = '') {
           line(errorText(e), 'warning')
         }
       })
+    if (j.recoverHash && (j.recoverLost || error)) {
+      button('Check recovery', () => followRecovery(id))
+      const replacement = el('input')
+      replacement.placeholder = 'Replacement transaction hash'
+      const use = el('button', 'Check replacement')
+      use.onclick = async () => {
+        try {
+          const hash = replacement.value.trim()
+          check(/^0x[0-9a-f]{64}$/i.test(hash), 'Check the hash.')
+          const candidate = structuredClone(j)
+          candidate.recoverHash = hash
+          const receipt = await client.getTransactionReceipt({ hash })
+          check(receipt.status === 'success', 'Replacement is not confirmed.')
+          await recover(candidate, client, provider, () => persist(candidate))
+          progress(id)
+        } catch (e) {
+          toast('Check recovery', errorText(e), 'warn')
+        }
+      }
+      fold('My wallet replaced the transaction', replacement, use)
+    }
+    if (j.step === 'entry' && !j.deposit && j.pending && !j.pending.hash) {
+      button('Look for deposit', async () => {
+        try {
+          const toBlock = await client.getBlockNumber()
+          const logs = await client.getLogs({
+            event: Entry.abi.find((x) => x.name === 'Order'),
+            args: { ticket: keccak256(j.ticket) },
+            fromBlock: toBlock > 900n ? toBlock - 900n : 0n,
+            toBlock,
+          })
+          check(
+            logs.length === 1,
+            'No unique payment in recent blocks. Check your wallet history. Do not send again.',
+          )
+          const tx = await client.getTransaction({
+            hash: logs[0].transactionHash,
+          })
+          check(
+            eq(tx.from, j.source) && !tx.to && tx.value === BigInt(j.input),
+            'Check the payment in your wallet.',
+          )
+          j.pending = { hash: tx.hash }
+          persist(j)
+          progress(id)
+        } catch (e) {
+          toast('Check deposit', errorText(e), 'warn')
+        }
+      })
+    }
     if (j.step === 'entry' && !j.deposit) {
       const hash = el('input')
       hash.placeholder = '0x…'
@@ -2355,6 +2490,8 @@ function progress(id, error = '') {
     acts.append(toggle)
   }
   deep.append(acts, ...(ways ? [ways] : []))
+  if (leftover)
+    (board.querySelector('.facts')?.parentElement || board).append(leftover)
   $('content').append(board)
   if (
     !running &&
@@ -2436,7 +2573,7 @@ async function followRecovery(id) {
             await recover(fresh, client, provider, () => persist(fresh))
         })
         .catch((e) => {
-          if (e instanceof Notice) problem = e.message
+          problem = errorText(e)
         })
       const now = load(id)
       if (problem) {
@@ -2560,6 +2697,7 @@ async function run(id) {
   slowed = false
   hiccup = ''
   let failure = ''
+  let cleanup = ''
   const pulse = setInterval(() => floatJob(load(id)), 1000)
   try {
     await navigator.locks.request(
@@ -2567,80 +2705,101 @@ async function run(id) {
       { ifAvailable: true },
       async (l) => {
         check(l, 'This route is open in another tab')
-        const j = load(id)
-        const save = () => {
-          persist(j)
-          if (view === id && modal.open) progress(id)
-        }
-        // Only the deposit is signed here. Later steps must not need its key: it
-        // is not loaded after a reload.
-        const signer =
-          j.deposit && j.step === 'entry'
-            ? localWallet(depositKey(id), client, id)
-            : provider
-        void getAhead(j).catch(() => {})
-        // After a reload the last operation may never have left this page.
-        if (/^[a-f0-9]{64}$/.test(j.pending?.hash || ''))
-          await replay(j).catch(() => (j.pending.resent = 0))
-        let retries = 0
-        while (!paused && j.step !== 'done') {
-          if (view === id && modal.open) progress(id)
-          paintRun(j)
-          note(labels[j.step] + ' · open History for details')
-          const previous = j.step
-          try {
-            if (j.deposit && j.step === 'entry') {
-              const alive = await checkDeposit(j, client)
-              save()
-              check(
-                alive,
-                'The deposit did not go through in time. Your ETH is still in this swap.',
-              )
-            }
-            // After the deposit only the user's own wallet ever signs.
-            await tick(j, client, j.step === 'entry' ? signer : provider, save)
-            retries = 0
-            payoutFailures.delete(id)
-            hiccup = ''
-          } catch (e) {
-            // Before the deposit is on its way, a problem goes to the user.
-            const sent = j.step !== 'entry' || !!j.pending?.hash || !!j.deposit
-            const exhausted = !sent || ++retries > patience(e)
-            if (byServer.includes(j.step) && !j.self) {
-              // An ordinary bridge wait or a moving market is not a relay outage.
-              const outage = noServer.test(e.message) || !e.retry
-              if (exhausted || (outage && retries >= 2))
-                payoutFailures.set(id, j.step)
-              else payoutFailures.delete(id)
-            }
-            if (exhausted) throw e
-            // Step names only: no addresses or amounts.
-            console.warn(
-              'Veil repeats',
-              j.step,
-              String(e.shortMessage || e.message).slice(0, 120),
-            )
-            // Waiting for the bridge is normal. A server that cannot pay is not.
-            if (retries > 1 && noServer.test(e.message)) hiccup = e.message
-            else if (retries > 2 && !e.retry)
-              hiccup = 'A network node is not answering well. Trying again.'
+        try {
+          const j = load(id)
+          const save = () => {
+            persist(j)
+            if (view === id && modal.open) progress(id)
           }
-          // Everything the next steps will need can be built now.
-          if (previous !== j.step) void getAhead(j).catch(() => {})
-          if (previous === j.step)
-            await new Promise((r) => setTimeout(r, pollDelay(j)))
-          else if (j.step !== 'done') {
-            const was = phaseOf(previous)
-            if (was !== phaseOf(j.step))
-              toast(
-                phases[was][0] + ' done',
-                'Next: ' + phases[phaseOf(j.step)][0].toLowerCase(),
+          // Only the deposit is signed here. Later steps must not need its key: it
+          // is not loaded after a reload.
+          const signer =
+            j.deposit && j.step === 'entry'
+              ? localWallet(depositKey(id), client, id)
+              : provider
+          void getAhead(j).catch(() => {})
+          // After a reload the last operation may never have left this page.
+          if (/^[a-f0-9]{64}$/.test(j.pending?.hash || ''))
+            await replay(j).catch(() => (j.pending.resent = 0))
+          let retries = 0
+          while (!paused && j.step !== 'done') {
+            if (view === id && modal.open) progress(id)
+            paintRun(j)
+            note(labels[j.step] + ' · open History for details')
+            const previous = j.step
+            try {
+              if (j.deposit && j.step === 'entry') {
+                const alive = await checkDeposit(j, client)
+                save()
+                check(
+                  alive,
+                  'The deposit did not go through in time. Your ETH is still in this swap.',
+                )
+              }
+              // After the deposit only the user's own wallet ever signs.
+              await tick(
+                j,
+                client,
+                j.step === 'entry' ? signer : provider,
+                save,
               )
+              retries = 0
+              payoutFailures.delete(id)
+              hiccup = ''
+            } catch (e) {
+              // Before the deposit is on its way, a problem goes to the user.
+              const sent =
+                j.step !== 'entry' || !!j.pending?.hash || !!j.deposit
+              const exhausted = !sent || ++retries > patience(e)
+              if (byServer.includes(j.step) && !j.self) {
+                // An ordinary bridge wait or a moving market is not a relay outage.
+                const outage = noServer.test(e.message) || !e.retry
+                if (exhausted || (outage && retries >= 2))
+                  payoutFailures.set(id, j.step)
+                else payoutFailures.delete(id)
+              }
+              if (exhausted) throw e
+              // Step names only: no addresses or amounts.
+              console.warn(
+                'Veil repeats',
+                j.step,
+                String(e.shortMessage || e.message).slice(0, 120),
+              )
+              // Waiting for the bridge is normal. A server that cannot pay is not.
+              if (retries > 1 && noServer.test(e.message)) hiccup = e.message
+              else if (retries > 2 && !e.retry)
+                hiccup = 'A network node is not answering well. Trying again.'
+            }
+            // Everything the next steps will need can be built now.
+            if (previous !== j.step) void getAhead(j).catch(() => {})
+            if (previous === j.step)
+              await new Promise((r) => setTimeout(r, pollDelay(j)))
+            else if (j.step !== 'done') {
+              const was = phaseOf(previous)
+              if (was !== phaseOf(j.step))
+                toast(
+                  phases[was][0] + ' done',
+                  'Next: ' + phases[phaseOf(j.step)][0].toLowerCase(),
+                )
+            }
           }
-        }
-        if (j.step === 'done') {
-          if (!j.marketExit) await erase(id)
-          await clearDeposit(id)
+          if (j.step === 'done') {
+            if (!j.marketExit) await erase(id)
+            await clearDeposit(id)
+          }
+        } catch (e) {
+          const left = load(id)
+          if (
+            left?.step === 'entry' &&
+            !left.pending &&
+            (left.deposit || e.code === 4001)
+          ) {
+            if (left.deposit) near.handed(id, false)
+            else await erase(id)
+            localStorage.removeItem(key(id))
+            cleanup = left.deposit ? 'order' : 'cancel'
+          }
+          throw e
         }
       },
     )
@@ -2655,18 +2814,17 @@ async function run(id) {
     paintRun(null)
     // Nothing was sent: leave no unfinished record behind.
     const left = load(id)
-    if (failure && left.step === 'entry' && !left.pending && left.deposit) {
-      // The ETH is still in the one-time wallet. Keep its key and go back to
-      // the order, where the user can try again or take the ETH back.
-      localStorage.removeItem(key(id))
-      near.handed(id, false)
+    if (cleanup === 'order') {
       busy(false)
       $('start').textContent = 'Swap'
       return near.reopen(id, failure)
     }
-    if (failure && left.step === 'entry' && !left.pending) {
-      await erase(id)
-      localStorage.removeItem(key(id))
+    if (!left) {
+      if (!cleanup) {
+        busy(false)
+        $('start').textContent = 'Swap'
+        return
+      }
       if (activeId === id) near.resetPlan()
       if (view === id && modal.open) modal.close()
       busy(false)
@@ -2895,7 +3053,7 @@ const near = mount({
       poolFee: r.poolFee || 0,
     }
   },
-  gas: async () => 2n * 600000n * (await client.getGasPrice()),
+  gas: async () => depositReserve(await client.getGasPrice()),
 })
 mountPages($, near, finishedAt)
 refresh()
@@ -2917,7 +3075,7 @@ async function resumeAll() {
         if (
           (j.marketExit &&
             j.paid &&
-            !['SUCCESS', 'FAILED'].includes(near.jobModel(j).exit.status)) ||
+            near.jobModel(j).exit.status !== 'SUCCESS') ||
           (j.forwarded &&
             !['SUCCESS', 'FAILED', 'REFUNDED'].includes(
               near.jobModel(j).exit.status,

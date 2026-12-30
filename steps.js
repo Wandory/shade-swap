@@ -60,7 +60,7 @@ export function routeSteps({
                     leg.symbol +
                     (leg.network ? ' on ' + leg.network : '')),
       ok,
-      failed && received,
+      failed,
     )
   }
   add('Route quoted', quoted || !!job || !!entry?.created)
@@ -69,6 +69,19 @@ export function routeSteps({
   const cursor = sequence.indexOf(job?.step)
   for (const [index, key] of sequence.entries()) {
     if (key === 'done') break
+    if (
+      job?.back &&
+      [
+        'registerB',
+        'registerA',
+        'encrypt',
+        'stealth',
+        'claim',
+        'decrypt',
+      ].includes(key) &&
+      !job.hashes?.[key]
+    )
+      continue
     if (key === 'claim')
       add('Transfer detected on B', !!job?.detected || cursor > index)
     if (key === 'settle' && job?.recovered)

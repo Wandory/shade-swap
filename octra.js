@@ -72,7 +72,7 @@ export async function rpc(
       throw new Notice('The Octra node is busy. Trying again.', { retry: true })
     }
     if (data.error?.message === 'Program view busy')
-      throw new Notice('The Octra node is busy. Refresh the quote in a moment.')
+      throw new Notice('The Octra node is busy. Trying again.', { retry: true })
     if (data.error)
       throw Object.assign(Error(String(data.error.message).slice(0, 200)), {
         code: data.error.code,

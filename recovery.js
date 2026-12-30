@@ -43,13 +43,26 @@ export async function recover(j, c, provider, save) {
           if (e.name === 'TransactionNotFoundError') return null
           throw e
         })
-      if (known) j.recoverLost = 0
-      else if (await replaced(j, c, exit.address)) save()
-      else if ((j.recoverLost = (j.recoverLost || 0) + 1) > 30) {
+      if (known) {
+        if (j.recoverLost) {
+          j.recoverLost = 0
+          save()
+        }
+      } else if (
+        j.step === 'deploy' &&
+        (await c.getCode({ address: exit.address }))
+      ) {
+        j.step = 'settle'
         j.recoverHash = null
         j.recoverLost = 0
         save()
-        check(false, 'Your wallet cancelled the transaction. Collect again.')
+      } else if (await replaced(j, c, exit.address)) save()
+      else if ((j.recoverLost = (j.recoverLost || 0) + 1) > 30) {
+        save()
+        check(
+          false,
+          'Confirmation unavailable. Check your wallet for a replacement hash before continuing.',
+        )
       } else save()
       return
     }
@@ -63,6 +76,13 @@ export async function recover(j, c, provider, save) {
     )
     const tx = await c.getTransaction({ hash: j.recoverHash })
     check(eq(tx.from, j.dest), 'The signer is not the recipient')
+    check(
+      eq(tx.to, exit.address) ||
+        (eq(tx.to, exit.deploy.to) &&
+          eq(tx.input, exit.deploy.data) &&
+          (await c.getCode({ address: exit.address }))),
+      'Check the recovery transaction.',
+    )
     if (eq(tx.to, exit.address)) {
       const events = parseEventLogs({
         abi: erc20Abi,

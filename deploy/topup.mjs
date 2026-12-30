@@ -51,9 +51,19 @@ const price = {
   maxFeePerGas: gasPrice * 3n,
   maxPriorityFeePerGas: gasPrice / 10n + 1n,
 }
+let submitting = false
 if (pending > latest) console.log('previous transaction is still pending')
-else if (!(await buyOct()) && !(await moveEth()) && env.LIQUIDITY_VAULT)
-  await addLiquidity()
+else {
+  let buying = false
+  try {
+    buying = await buyOct()
+  } catch (e) {
+    // A broadcast with a lost response must never be replaced by a different action.
+    if (submitting) throw e
+    console.warn('OCT preflight unavailable. Checking ETH reserves.')
+  }
+  if (!buying && !(await moveEth()) && env.LIQUIDITY_VAULT) await addLiquidity()
+}
 
 async function addLiquidity() {
   const address = env.LIQUIDITY_VAULT
@@ -126,6 +136,7 @@ async function buyOct() {
     return true
   }
   const gas = (await client.estimateGas({ account, ...tx })) * 12n
+  submitting = true
   // Written first: a crash after sending must not lead to a second purchase.
   writeFileSync(stateFile, JSON.stringify({ lastBuy: Date.now() }))
   const hash = await wallet.sendTransaction({ ...tx, ...price, gas: gas / 10n })

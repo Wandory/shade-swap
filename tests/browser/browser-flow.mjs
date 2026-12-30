@@ -242,7 +242,16 @@ const ethereum = async ({ method, params }) => {
     method === 'eth_getTransactionReceipt' &&
     (await order())?.retry?.hash === params[0]
   )
-    return null
+    return entryHash === params[0] && raws.length > 1
+      ? {
+          transactionHash: entryHash,
+          status: '0x1',
+          blockNumber: '0x10',
+          logs: [],
+          from: payer,
+          to: raws.at(-1).to,
+        }
+      : null
   if (method === 'eth_blockNumber') return '0x20'
   if (method === 'eth_getBlockByNumber')
     return { timestamp: '0x66', number: '0x20', transactions: [] }
@@ -453,13 +462,14 @@ async function outageRoute() {
   await recovery.waitFor({ timeout: 30000 })
   if (!(await page.locator('.waysOut').evaluate((box) => box.open)))
     await recovery.click()
-  await exit.waitFor({ timeout: 30000 })
   if (collect) return collectRoute(recipient)
+  await exit.waitFor({ timeout: 30000 })
   await shot('outage-' + outage)
   if (outage === 'price') await page.evaluate((a) => (window.as = a), recipient)
   await exit.click()
   await page.waitForFunction(
-    () => document.querySelector('#dialogTitle').textContent === 'Swap complete',
+    () =>
+      document.querySelector('#dialogTitle').textContent === 'Swap complete',
     null,
     { timeout: 30000 },
   )
@@ -611,6 +621,7 @@ async function tokenRoute() {
     [true, true, true, true, true],
   )
   assert.equal(await page.evaluate(() => window.signs || 0), 0)
+  await page.getByRole('button', { name: 'Check leftover ETH' }).waitFor()
   assert.equal(raws.length, process.env.FALLBACK ? 2 : 1)
   assert.equal(raws[0].to, undefined)
   const j = await order()
@@ -1010,7 +1021,8 @@ ${comeBack ? "if(d.op!=='piece')" : ''}postMessage({id:d.id,...out()})}`,
     if ((await page.textContent('#start')).includes('anyway'))
       await page.click('#start')
     await page.waitForFunction(
-      () => document.querySelector('#dialogTitle').textContent === 'Swap complete',
+      () =>
+        document.querySelector('#dialogTitle').textContent === 'Swap complete',
       null,
       { timeout: 30000 },
     )
@@ -1132,7 +1144,8 @@ ${comeBack ? "if(d.op!=='piece')" : ''}postMessage({id:d.id,...out()})}`,
   await page.reload()
   hold = false
   await page.waitForFunction(
-    () => document.querySelector('#dialogTitle').textContent === 'Swap complete',
+    () =>
+      document.querySelector('#dialogTitle').textContent === 'Swap complete',
     null,
     { timeout: flaky ? 60000 : 15000 },
   )

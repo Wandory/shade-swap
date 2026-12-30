@@ -4,7 +4,7 @@ const number = (n) =>
   Number(n).toLocaleString('en-US', { maximumSignificantDigits: 6 })
 const eth = (n) => number(n) + ' ETH'
 const token = (n) => number(n) + ' wOCT'
-const batch = 0.01
+
 function explorer(label, path) {
   const a = el('a', label + ' ↗')
   a.href = 'https://etherscan.io/' + path
@@ -19,6 +19,7 @@ function row(name, value) {
 }
 export function renderLP(host, data) {
   const { balance, dust, positions, address, block, total } = data
+  const batch = Number(data.batch || 0.01)
   const amount = Number(balance),
     share = Math.min(100, (amount / batch) * 100)
   const active = positions.filter((p) => Number(p.liquidity) > 0)
@@ -84,7 +85,9 @@ export function renderLP(host, data) {
       el('b', 'Waiting for the first position'),
       el(
         'small',
-        'Each swap contributes 0.5% of its ETH input. At 0.01 ETH the fee wallet can open a position. Gas costs, price movement or relay funding may delay a batch.',
+        'Each swap contributes 0.5% of its ETH input. At ' +
+          eth(batch) +
+          ' the fee wallet can open a position. Gas costs, price movement or relay funding may delay a batch.',
       ),
     )
     ledger.append(empty)
@@ -149,11 +152,7 @@ export async function showLP(panel) {
   const reload = el('button', 'Refresh ↻', 'reloadData')
   head.append(el('h2', 'wOCT / ETH'), reload)
   const host = el('div', 'Reading the liquidity vault…')
-  panel.append(
-    head,
-    el('p', '0.5% liquidity fee · 0.01 ETH per batch · gas paid separately'),
-    host,
-  )
+  panel.append(head, el('p', '0.5% liquidity fee · gas paid separately'), host)
   async function refresh() {
     reload.disabled = true
     try {

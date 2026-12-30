@@ -8,6 +8,7 @@ User=veil-fees
 Group=veil-fees
 WorkingDirectory=/opt/veil
 EnvironmentFile=/etc/veil/fees.env
+EnvironmentFile=-/etc/veil/lp.env
 ExecStart=/usr/local/bin/node deploy/topup.mjs
 TimeoutStartSec=120
 StateDirectory=veil-fees

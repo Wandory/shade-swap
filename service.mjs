@@ -94,15 +94,33 @@ db.exec(
 // Gas moves while a route is under way. The relay may add from its own balance,
 // up to this many collected fees per order.
 const GAS_CAP = 2n
+export function purgeSettled(db, now) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    for (const table of ['attempts', 'jobs', 'quotes', 'settled_at']) {
+      db.prepare(
+        'DELETE FROM ' +
+          table +
+          ' WHERE ticket IN (SELECT ticket FROM settled_at WHERE at<? AND ticket NOT IN (SELECT ticket FROM promised))',
+      ).run(now - 30 * 86400000)
+    }
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+db.exec(
+  'CREATE TABLE IF NOT EXISTS settled_at(ticket TEXT PRIMARY KEY, at INTEGER)',
+)
 const stats = activity(db)
-// One fee per order is already 2.5 times what a payout usually costs.
+// Reserve the same ceiling enforced by the signer.
 async function covered(extra) {
   const open = db
     .prepare(
-      'SELECT p.ticket, p.eth, p.oct FROM promised p JOIN quotes q ON q.ticket=p.ticket WHERE (q.bound IS NOT NULL AND p.at > ?) OR p.at > ?',
+      'SELECT p.ticket, p.eth, p.oct FROM promised p JOIN quotes q ON q.ticket=p.ticket WHERE q.bound IS NOT NULL OR p.at > ?',
     )
-    // A day later the user has finished alone, or the order is dead.
-    .all(Date.now() - 86400000, Date.now() - 900000)
+    .all(Date.now() - 900000)
   let needEth = BigInt(extra?.eth || 0),
     needOct = BigInt(extra?.oct || 0)
   for (const o of open) {
@@ -146,10 +164,21 @@ function versions(ticket, step, job) {
   return rows
 }
 // Room for the base fee to triple. Only the current price is actually paid.
-const feesFor = (price) => ({
-  maxFeePerGas: price * 3n,
-  maxPriorityFeePerGas: price / 10n + 1n,
-})
+export function feesFor(price, gas, budget, old) {
+  const cap = budget / gas
+  const maxFeePerGas = cap < price * 3n ? cap : price * 3n
+  const bump = (x) => (x * 5n) / 4n + 1n
+  const minimum = old ? bump(old.maxFeePerGas ?? old.gasPrice) : 0n
+  const tip = old ? bump(old.maxPriorityFeePerGas ?? old.gasPrice) : 0n
+  const maxPriorityFeePerGas = tip > price / 10n ? tip : price / 10n + 1n
+  const ceiling = minimum > maxFeePerGas ? minimum : maxFeePerGas
+  check(
+    ceiling <= cap && ceiling >= price + maxPriorityFeePerGas,
+    'Ethereum gas went up. Wait for the gas price to drop.',
+    { retry: true },
+  )
+  return { maxFeePerGas: ceiling, maxPriorityFeePerGas }
+}
 const receiptOf = (hash) =>
   eth.getTransactionReceipt({ hash }).catch((e) => {
     if (e.name === 'TransactionReceiptNotFoundError') return null
@@ -181,7 +210,15 @@ async function revive(ticket, step, job, budget) {
       if (!/already known|known transaction/i.test(e.details || e.message))
         console.warn('resend', step, String(e.shortMessage).slice(0, 120))
     })
-  if (oldMax >= (price * 12n) / 10n) {
+  const balance = await eth.getBalance({
+    address: sponsor.address,
+    blockTag: 'pending',
+  })
+  if (
+    oldMax * old.gas <= budget &&
+    oldMax * old.gas <= balance &&
+    oldMax >= (price * 12n) / 10n
+  ) {
     note(ticket, step, last.hash, last.wire)
     await send(last.wire)
     return waiting
@@ -191,8 +228,12 @@ async function revive(ticket, step, job, budget) {
     'Ethereum gas went up. Wait for the gas price to drop.',
     { retry: true },
   )
-  const fresh = feesFor(price)
-  const above = (a, b) => (a > b ? a : b)
+  const fresh = feesFor(price, old.gas, budget, old)
+  check(
+    fresh.maxFeePerGas * old.gas <= balance,
+    'Waiting for the operator balance',
+    { retry: true },
+  )
   const wire = await sponsor.signTransaction({
     to: old.to,
     data: old.data,
@@ -201,11 +242,7 @@ async function revive(ticket, step, job, budget) {
     nonce: old.nonce ?? 0,
     chainId: 1,
     type: 'eip1559',
-    maxFeePerGas: above(fresh.maxFeePerGas, (oldMax * 5n) / 4n),
-    maxPriorityFeePerGas: above(
-      fresh.maxPriorityFeePerGas,
-      ((old.maxPriorityFeePerGas ?? old.gasPrice) * 5n) / 4n,
-    ),
+    ...fresh,
   })
   const hash = keccak256(wire)
   note(ticket, step, hash, wire)
@@ -228,7 +265,7 @@ function remember(ticket, step, hash, wire) {
       hash,
       Date.now(),
     )
-    if (step !== 'fund') note(ticket, step, hash, wire)
+    note(ticket, step, hash, wire)
     db.exec('COMMIT')
   } catch (e) {
     db.exec('ROLLBACK')
@@ -240,6 +277,7 @@ function acknowledged(hash) {
 }
 async function broadcast({ step, hash, wire }) {
   if (step === 'fund') {
+    db.prepare('UPDATE attempts SET at=? WHERE hash=?').run(Date.now(), hash)
     const sent = await rpc('octra_submit', [JSON.parse(wire)])
     check(sent?.tx_hash === hash, 'The Octra hash does not match')
   } else {
@@ -256,6 +294,12 @@ async function retryLost(job) {
     .prepare('UPDATE outbox SET attempted=? WHERE hash=? AND attempted <= ?')
     .run(now, job.hash, now - 30000)
   if (retry.changes) return broadcast(job)
+  if (job.step === 'fund') {
+    const last = db
+      .prepare('UPDATE attempts SET at=? WHERE hash=? AND at<=?')
+      .run(now, job.hash, now - 30000)
+    if (last.changes) return broadcast(job)
+  }
   return { hash: job.hash, confirmed: false }
 }
 const kernel = enabled || pilot ? await initialize() : null
@@ -322,6 +366,8 @@ async function refreshRate() {
       return e.message
     })
   check(n === 1, 'The service is on the wrong network')
+  // Only purge confirmed, settled routes. Never expire a pending deposit by age alone.
+  purgeSettled(db, Date.now())
   // Quotes renew every minute. A prepared one may already hold a deposit, so it
   // stays however late the user comes back.
   db.prepare(
@@ -338,7 +384,10 @@ async function refreshRate() {
     )
     check(validOct(operator), 'The Octra fee account is unavailable')
     const { funding, topupFee } = splitReserve(a, standard)
-    await covered({ eth: serviceFee, oct: BigInt(funding) + BigInt(topupFee) })
+    await covered({
+      eth: serviceFee * GAS_CAP,
+      oct: BigInt(funding) + BigInt(topupFee),
+    })
   }
   cached = {
     warning,
@@ -598,14 +647,13 @@ async function relay(j) {
     )
     const remaining = await budgetFor(j, step)
     const gasLimit = (gas * 12n) / 10n
-    const needed = (gasLimit * price * 11n) / 10n
+    const fees = feesFor(price, gasLimit, remaining)
     check(
-      needed <= remaining &&
-        gasLimit * price * 3n <=
-          (await eth.getBalance({
-            address: sponsor.address,
-            blockTag: 'pending',
-          })),
+      gasLimit * fees.maxFeePerGas <=
+        (await eth.getBalance({
+          address: sponsor.address,
+          blockTag: 'pending',
+        })),
       'Ethereum gas went up. Wait for the gas price to drop.',
       { retry: true },
     )
@@ -617,7 +665,7 @@ async function relay(j) {
       ...plan,
       chainId: 1,
       type: 'eip1559',
-      ...feesFor(price),
+      ...fees,
       gas: gasLimit,
       nonce,
     })
@@ -647,7 +695,17 @@ async function relay(j) {
   if (confirmed && step === 'settle') {
     const id = fingerprint(ticket)
     try {
-      stats.settle(id, payment, (j.deadline - 240) * 1000, Date.now(), j.fee)
+      stats.settle(
+        id,
+        payment,
+        (j.deadline - 240) * 1000,
+        Date.now(),
+        gasFee(j),
+      )
+      db.prepare('INSERT OR IGNORE INTO settled_at VALUES(?,?)').run(
+        id,
+        Date.now(),
+      )
     } catch {
       console.warn('Activity update skipped')
       db.prepare('DELETE FROM promised WHERE ticket=?').run(id)
@@ -666,14 +724,10 @@ function enqueue(request) {
     { retry: true },
   )
   const lane = laneFor(request.step)
-  const followup =
-    typeof request.ticket === 'string' &&
-    typeof request.step === 'string' &&
-    get(request.ticket, request.step)
-  const next = (followup ? Promise.resolve() : queues[lane])
+  const next = queues[lane]
     .then(() => relay(request))
     .finally(() => active.delete(id))
-  if (!followup) queues[lane] = next.catch(() => {})
+  queues[lane] = next.catch(() => {})
   active.set(id, next)
   return next
 }
@@ -698,7 +752,11 @@ const analyticsClient = createPublicClient({
   }),
 })
 const readMarket = marketSnapshot(analyticsClient)
-const readLP = lpSnapshot(analyticsClient)
+const readLP = lpSnapshot(analyticsClient, {
+  address: vault,
+  batch: env.LP_BATCH_ETH,
+  start: env.LP_START_BLOCK,
+})
 const limits = {
   '/service/liquidity': [30, 60000],
   '/service/market': [30, 60000],
@@ -838,7 +896,7 @@ const server = httpServer.createServer(async (req, res) => {
         const id = fingerprint(request.ticket)
         db.prepare('INSERT OR REPLACE INTO promised VALUES(?,?,?,?)').run(
           id,
-          String(BigInt(q.fee) - BigInt(q.liquidityFee || 0)),
+          String((BigInt(q.fee) - BigInt(q.liquidityFee || 0)) * GAS_CAP),
           String(BigInt(q.funding) + BigInt(q.topupFee)),
           Date.now(),
         )

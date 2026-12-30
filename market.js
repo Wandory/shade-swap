@@ -107,6 +107,20 @@ export async function resendExit(j, seed, client, requote, save, refunded) {
       'Waiting for broadcast confirmation.',
     )
   }
+  if (!receipt) {
+    const mined = await client.waitForTransactionReceipt({
+      hash,
+      timeout: 60000,
+      confirmations: 1,
+    })
+    check(
+      mined.status === 'success' &&
+        eq(mined.transactionHash, hash) &&
+        eq(mined.from, address) &&
+        eq(mined.to, order.q.depositAddress),
+      'Retry not confirmed. Check the transaction.',
+    )
+  }
   j.forwarded = true
   delete j.exitError
   save(j)

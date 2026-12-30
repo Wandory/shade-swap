@@ -2,7 +2,7 @@ import { parseAbi, formatEther, formatUnits } from 'viem'
 import { pool, token } from './engine.js'
 import vault from './contracts/LiquidityVault.json' with { type: 'json' }
 
-const address = '0x070F5481F0d52a55f46b76457670B74B6083f6cA'
+const defaultAddress = '0x070F5481F0d52a55f46b76457670B74B6083f6cA'
 const manager = '0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e'
 const view = '0x7ffe42c4a5deea5b0fec41c94c136cf115597227'
 const event = vault.abi.find((x) => x.name === 'Invested')
@@ -13,8 +13,14 @@ const abi = parseAbi([
   'function getSlot0(bytes32) view returns(uint160,int24,uint24,uint24)',
 ])
 // Public vault events only. Never read or join swap orders or wallet history.
-export function lpSnapshot(client) {
-  let next = 26743783n,
+export function lpSnapshot(
+  client,
+  { address = defaultAddress, batch = '0.01', start = 26743783n } = {},
+) {
+  if (!(Number(batch) > 0 && Number(batch) <= 0.1))
+    throw Error('Invalid LP threshold')
+  const seen = new Set()
+  let next = BigInt(start),
     events = [],
     expires = 0,
     pending
@@ -32,7 +38,12 @@ export function lpSnapshot(client) {
         toBlock,
         strict: true,
       })
-      for (const log of logs) events.push(log)
+      for (const log of logs) {
+        const id = String(log.args.id)
+        if (seen.has(id)) continue
+        seen.add(id)
+        events.push(log)
+      }
       next = toBlock + 1n
     }
     const [balance, dust, [sqrt]] = await Promise.all([
@@ -69,6 +80,7 @@ export function lpSnapshot(client) {
     }
     return JSON.stringify({
       address,
+      batch,
       block: Number(blockNumber),
       balance: formatEther(balance),
       dust: formatUnits(dust, 6),
@@ -78,11 +90,16 @@ export function lpSnapshot(client) {
   }
   return () => {
     if (!pending || Date.now() >= expires) {
-      expires = Date.now() + 120000
-      pending = read().catch((e) => {
-        expires = Date.now() + 15000
-        throw e
-      })
+      expires = Infinity
+      pending = read()
+        .then((value) => {
+          expires = Date.now() + 120000
+          return value
+        })
+        .catch((e) => {
+          expires = Date.now() + 15000
+          throw e
+        })
     }
     return pending
   }

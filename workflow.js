@@ -509,7 +509,10 @@ export async function tick(j, c, provider, save) {
       // Remember only a delivery that worked. A failed one repeats next time.
       await replay(j)
         .then(() => (j.pending.resent = Date.now()))
-        .catch(() => (j.pending.resent = 0))
+        .catch((e) => {
+          if (e instanceof Notice && !e.retry) throw e
+          j.pending.resent = Date.now()
+        })
       save()
     }
     if (Date.now() - submitted > 600000)

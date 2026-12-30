@@ -3,7 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 old=$(sha256sum /opt/veil/package-lock.json | cut -d' ' -f1)
-rsync -a --delete --exclude '.git' --exclude '.env*' --exclude node_modules --exclude '*.sqlite*' --exclude '.veil-pilot' ./ /opt/veil/
+test -x /usr/local/bin/node || { echo "Missing systemd Node runtime"; exit 1; }
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+test -s dist/index.html && test -s dist/rabby.html && test -d dist/assets || exit 1
+rsync -a --delay-updates --delete-delay --exclude '.git' --exclude '.env*' --exclude node_modules --exclude '*.sqlite*' --exclude '.veil-pilot' ./ /opt/veil/
 if [ "$old" != "$(sha256sum package-lock.json | cut -d' ' -f1)" ]; then
   (cd /opt/veil && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 fi

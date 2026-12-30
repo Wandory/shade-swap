@@ -9,7 +9,8 @@ const slot = (id) => 'deposit:' + id
 const GAS = 450000n
 export const depositAddress = (key) => privateKeyToAccount(key).address
 // What can enter the route after setting gas aside at twice today's price.
-export const spendable = (balance, price) => balance - GAS * price * 2n
+export const depositReserve = (price) => GAS * price * 2n
+export const spendable = (balance, price) => balance - depositReserve(price)
 
 // Speaks the wallet protocol, so the route code treats it like any wallet.
 export function localWallet(key, client, id) {
@@ -79,26 +80,40 @@ export async function checkDeposit(j, client) {
 }
 export const clearDeposit = (id) => forget(slot(id)).catch(() => {})
 // The user's way out: everything back to the wallet that started the swap.
-export async function sendBack(key, client, to) {
+export async function sendBack(key, client, to, limit) {
   const account = privateKeyToAccount(key)
   const [balance, price, nonce] = await Promise.all([
     client.getBalance({ address: account.address }),
     client.getGasPrice(),
     client.getTransactionCount({ address: account.address }),
   ])
-  const maxFeePerGas = price * 2n
-  const value = balance - 21000n * maxFeePerGas
+  check(
+    (await client.getTransactionCount({
+      address: account.address,
+      blockTag: 'pending',
+    })) === nonce,
+    'A transfer is already pending.',
+  )
+  check(
+    !(await client.getCode({ address: to })),
+    'Automatic returns require an ordinary Ethereum account.',
+  )
+  const gasPrice = (price * 12n) / 10n + 1n
+  check(
+    !limit || gasPrice * 21000n <= limit,
+    'Gas changed. Check the return again.',
+  )
+  const value = balance - 21000n * gasPrice
   check(value > 0n, 'There is not enough ETH left to pay for a transfer.')
   const hash = await client.sendRawTransaction({
     serializedTransaction: await account.signTransaction({
       chainId: 1,
-      type: 'eip1559',
+      type: 'legacy',
       nonce,
       gas: 21000n,
       to,
       value,
-      maxFeePerGas,
-      maxPriorityFeePerGas: price / 10n + 1n,
+      gasPrice,
     }),
   })
   const receipt = await client.waitForTransactionReceipt({ hash })
