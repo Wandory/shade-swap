@@ -1139,6 +1139,21 @@ ${comeBack ? "if(d.op!=='piece')" : ''}postMessage({id:d.id,...out()})}`,
   assert.match(await page.textContent('#msg'), /^$|^Fees take about \d+%/)
   assert.equal(await page.textContent('#start'), 'Swap')
   await shot('flow-form')
+  // Invalidating a route must fold the card even with an amount still present.
+  await page.setViewportSize({ width: 1440, height: 950 })
+  const card = page.locator('#swapPanel')
+  assert((await card.boundingBox()).width > 900)
+  await page.locator('#amount').dispatchEvent('input')
+  await page.evaluate(() => Promise.all(
+    document.querySelector('#swapPanel').getAnimations().map(a => a.finished),
+  ))
+  assert.equal(await page.inputValue('#amount'), '0.002')
+  assert.equal(await page.textContent('#limits'), '')
+  const compact = await card.boundingBox()
+  assert(compact.width <= 510)
+  assert(Math.abs(compact.x + compact.width / 2 - 720) < 2)
+  await page.waitForSelector('#limits .plan')
+  assert((await card.boundingBox()).width > 900)
   const saved = () =>
     page.evaluate(
       () =>

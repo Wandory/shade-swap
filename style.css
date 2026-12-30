@@ -3022,13 +3022,6 @@ dialog.topicSheet{inset:auto 0 0;margin:0 auto;width:min(100%,690px);max-width:1
     flex-direction: column;
     justify-content: space-between;
   }
-  .withQuote #limits:empty::before {
-    content: 'Route and fees will appear here once a quote is available.';
-    margin: auto;
-    max-width: 220px;
-    text-align: center;
-    line-height: 1.5;
-  }
   .withQuote .swapActions {align-self: end;}
   .withQuote #info {margin: 12px 8px 0;}
   .withQuote .plan, .withQuote #limits > .rows {

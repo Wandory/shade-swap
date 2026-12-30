@@ -476,6 +476,7 @@ function showCosts({
   const form = $('octraForm')
   const first = !form.classList.contains('withQuote')
   const before = first && $('swapPanel').getBoundingClientRect()
+  collapseAnimation?.cancel()
   form.classList.add('withQuote')
   $('limits').replaceChildren(
     list,
@@ -634,6 +635,29 @@ function busy(on) {
   $('start').classList.toggle('loading', on)
   $('start').disabled = $('quote').disabled = on
 }
+let collapseAnimation
+function clearQuotePanel() {
+  const form = $('octraForm')
+  const panel = $('swapPanel')
+  const animate = form.classList.contains('withQuote') &&
+    matchMedia('(min-width: 800px) and (prefers-reduced-motion: no-preference)').matches
+  const before = animate && panel.getBoundingClientRect()
+  $('limits').replaceChildren()
+  form.classList.remove('withQuote')
+  if (!before?.width) return
+  for (const part of [panel, ...form.querySelectorAll('.swapInputs,.swapActions')])
+    for (const animation of part.getAnimations()) animation.cancel()
+  const after = panel.getBoundingClientRect()
+  const extra = before.width - after.width
+  if (extra <= 0) return
+  // Keep the input column at its compact width as the card folds back in.
+  const padding = parseFloat(getComputedStyle(panel).paddingRight)
+  collapseAnimation = panel.animate([
+    { marginInline: -extra / 2 + 'px', paddingRight: padding + extra + 'px',
+      transform: 'translateY(' + (before.top - after.top) + 'px)' },
+    { marginInline: '0px', paddingRight: padding + 'px', transform: 'none' },
+  ], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' })
+}
 function refresh() {
   risky = accepted = null
   clearTimeout(quoteTimer)
@@ -644,9 +668,7 @@ function refresh() {
   note('')
   busy(false)
   $('quote').classList.remove('counting')
-  $('limits').replaceChildren()
-  // Keep the inputs still while a replacement quote is being requested.
-  if (!$('amount').value.trim()) $('octraForm').classList.remove('withQuote')
+  clearQuotePanel()
   $('out').textContent = '0.00'
   $('out').classList.remove('ready')
   near.money(null)
