@@ -20,7 +20,7 @@ Swap history and recovery data depend on the original browser profile. Clearing 
 
 ### Costs
 
-The quoted gas and relay allowance is separate from the optional 0.5% liquidity fee. When enabled, the latter applies to the ETH entering the private route. The fee collector owns the resulting full-range wOCT/ETH positions. See [liquidity accounting and deployment](docs/liquidity.md).
+The [live app](https://shadeswapp.xyz/#docs/liquidity) charges 0.5% of the ETH entering the private route, separately from the gas and relay budget. The entire fee goes to the [Ethereum vault](https://etherscan.io/address/0x070F5481F0d52a55f46b76457670B74B6083f6cA). The fee collector triggers 0.01 ETH batches and owns the resulting full-range wOCT/ETH positions. See [liquidity accounting and deployment](docs/liquidity.md).
 
 ## Run locally
 

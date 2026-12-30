@@ -51,7 +51,7 @@ const chapters = [
     `
 <h3>Optional entry through NEAR Intents</h3><p>1Click quotes the source asset into native ETH. An order defines the deposit instructions, output address, expiry and refund terms. The source wallet sends the payment. The app monitors detection and conversion, then uses the route’s temporary wallet to continue with the ETH that arrived. Sending to an old deposit address can leave funds outside the active order.</p>
 <h3>Direct Ethereum entry</h3><p>The app checks the connected account, service terms, local storage, bridge limits and expected deployment proxy. It simulates the transaction. Your payment creates the Entry contract, so a wallet may show contract creation instead of a transfer to an existing address.</p>
-<p>Entry subtracts the service fee, trades the remaining ETH for wOCT through the Ethereum router, pays the fee collector and calls the bridge to burn wOCT for wallet A. The purchase has a minimum and a deadline. An Ethereum revert rolls back this transaction’s state changes but can still cost gas. It does not roll back an earlier cross-chain exchange.</p>
+<p>Entry sets aside the gas and relay budget and the <a href="#docs/liquidity">0.5% liquidity fee</a>. It trades the remaining ETH for wOCT, sends the budget to the fee collector and the liquidity fee to the vault, then burns wOCT through the bridge for wallet A. The purchase has a minimum and a deadline. An Ethereum revert rolls back this transaction’s state changes but can still cost gas. It does not roll back an earlier cross-chain exchange.</p>
 <p>The browser checks the transaction sender, value and creation data, waits for another block and matches the Order and BurnInitiated events against the route. The confirmed burn supplies the actual amount for the next steps.</p>`,
   ],
   [
@@ -116,12 +116,23 @@ const chapters = [
     'fees',
     'Fees and amounts',
     `
-<p>The Money panel separates the starting amount, service fee, amount moving through Octra, Ethereum payout and final delivery where available. Dollar values are estimates. Compare actual and expected amounts in the same asset at the same stage.</p>
-<div class="docFigure"><b>Gas and relay budget in ETH</b><div class="trunk">Gas price in wei × 2,500,000 ÷ 10¹⁸</div><small>Example only. At 1 gwei the quoted service fee is 0.0025 ETH.</small></div>
-<p>When shown in your quote, the separate liquidity fee is 0.5% of the ETH entering the private route, rounded down to whole wei. For cross-chain deposits this is after conversion and the deposit gas reserve. The vault batches these funds into full-range wOCT/ETH positions owned by the fee collector. The collector pays batching gas separately. Pool trading fees, price impact and rounding affect the amount deployed. Liquidity is not locked.</p>
+<p>The quote and Money panel show two separate charges, <b>Gas &amp; relay</b> and <a href="#docs/liquidity">Liquidity · 0.5%</a>. Dollar values are estimates. Compare actual and expected amounts in the same asset at the same stage.</p>
+<div class="docFigure"><b>Gas and relay budget in ETH</b><div class="trunk">Gas price in wei × 2,500,000 ÷ 10¹⁸</div><small>At 1 gwei the gas and relay budget is 0.0025 ETH. The liquidity fee is calculated separately.</small></div>
 <p>The service uses a fixed gas budget with room for gas prices to rise while the route runs. It is not a percentage of the deposit or an exact reimbursement of the final gas bill. The collection wallet and Ethereum relay are separate. Operating balances can be topped up in batches. The Octra fee account separately sends funds to B.</p>
 <ul><li><b>Source payment.</b> Wallet gas and any approval are separate. An external conversion can have its own fees and refund costs.</li><li><b>Pool trades.</b> The configured pool has a 0.3% fee tier per direction. The executable quote reflects pool pricing. Avoid subtracting the same charge twice.</li><li><b>Octra.</b> A keeps a reserve from the purchased amount. B receives a separate fee top-up. The return amount is the confirmed purchase less A’s reserve.</li><li><b>Delivery.</b> Exchange rates can move independently on both sides. A retry spends additional Ethereum gas.</li></ul>
 <p>For example, receiving 98 instead of an expected 100 of the same token gives (98 ÷ 100 − 1) × 100 = −2%. A favorable change can also produce a positive difference.</p>`,
+  ],
+  [
+    'liquidity',
+    'Liquidity fee and vault',
+    `
+<p>Shade Swap charges 0.5% once on the ETH entering the private route. For a swap starting on another network, this is the ETH left after conversion and the deposit gas reserve. The contract rounds down to whole wei. There is no second liquidity fee at payout.</p>
+<div class="docFigure"><b>Example deposit</b><div class="trunk">0.1 ETH × 0.5% = 0.0005 ETH to the vault</div><small>The gas and relay budget comes out of the remaining 0.0995 ETH before the wOCT purchase.</small></div>
+<h3>How the pool gets funded</h3>
+<ol><li>The entry contract sends the entire liquidity fee to the Ethereum vault.</li><li>The fee wallet runs a scheduled check. Once the vault holds at least 0.01 ETH, the wallet can trigger a batch. High gas costs, limited operating funds or price movement can delay it.</li><li>The vault swaps roughly half the batch for wOCT and pairs it with ETH in a new full-range Uniswap v4 position. The fee wallet pays gas separately. Trading costs and rounding affect the amount added. Leftover ETH and wOCT carry over.</li></ol>
+<p>The fee wallet owns each position NFT and can transfer it or withdraw liquidity. Positions are not locked. Swap users do not receive LP shares.</p>
+<div class="docFigure"><b>Liquidity vault · Ethereum mainnet</b><a class="vaultAddress" href="https://etherscan.io/address/0x070F5481F0d52a55f46b76457670B74B6083f6cA" target="_blank" rel="noopener noreferrer">0x070F5481F0d52a55f46b76457670B74B6083f6cA</a><small>Open the address on Etherscan to inspect transfers and batches. This is not a swap deposit address.</small></div>
+<p>Review the <a href="https://github.com/Wandory/shade-swap/blob/main/contracts/Liquidity.sol" target="_blank" rel="noopener noreferrer">contract source</a> and <a href="https://github.com/Wandory/shade-swap/blob/main/deploy/topup.mjs" target="_blank" rel="noopener noreferrer">batch checks</a> on GitHub.</p>`,
   ],
   [
     'privacy',
@@ -236,7 +247,7 @@ export function mountPages($, near, finishedAt) {
       .replace(/^#activity$/, '#analytics')
       .split('/')
     const current = ['#docs', '#analytics'].includes(tab) ? tab : '#swap'
-    for (const link of document.querySelectorAll('.tabs a')) {
+    for (const link of document.querySelectorAll('.tabs a[href^="#"]')) {
       const selected = link.hash === current
       $(link.hash.slice(1) + 'Panel').hidden = !selected
       if (selected) link.setAttribute('aria-current', 'page')

@@ -1,4 +1,16 @@
-# Protocol liquidity (opt-in)
+# Protocol liquidity
+
+The [live deployment](https://shadeswapp.xyz/#docs/liquidity) collects a 0.5% fee. A fresh checkout has collection and signing disabled by default.
+
+| Ethereum mainnet | Details |
+| --- | --- |
+| Vault | [0x070F5481F0d52a55f46b76457670B74B6083f6cA](https://etherscan.io/address/0x070F5481F0d52a55f46b76457670B74B6083f6cA) |
+| Deployment | [Transaction in block 26743783](https://etherscan.io/tx/0x1fe3f83d7074e65cefb567a7b4a3c43251de011caa7ff5812eb183c4116c3641) |
+| Position owner | [Fee collector](https://etherscan.io/address/0xd233Cc0E2d322488c5C1504061E80B1Ac861B3ab) |
+| Batch | 0.01 ETH per eligible run |
+| Pool | [Uniswap v4 wOCT/ETH](../engine.js), 0.3% fee tier |
+
+The [entry contract](../contracts/Liquidity.sol) sends the entire liquidity fee to the vault. For example, 0.1 ETH entering the route contributes 0.0005 ETH. The vault is not a swap deposit address. The [scheduled signer](../deploy/topup.mjs) prioritizes relay funding and checks gas costs, available funds and [price movement](../liquidity.mjs) before calling the vault. Reaching the batch threshold does not guarantee immediate execution.
 
 The ETH entering the private route is charged once. For non-ETH inputs this is after the inbound conversion and deposit gas reserve. The liquidity portion is floor(input wei / 200). The existing gas and relay allowance is separate. Old tickets keep their original deployment. The relay never budgets liquidity revenue for payouts.
 
