@@ -1552,7 +1552,8 @@ export function mount({
     }
     const open = () => modal.open && status.isConnected
     // Keep following this session's own order with the window closed.
-    const alive = () => open() || tracked === job.id
+    const alive = () => (open() || tracked === job.id) &&
+      (job.automatic || localStorage.getItem(prefix + job.id) !== null)
     const unpaid = () =>
       !job.automatic &&
       !JSON.parse(localStorage.getItem(prefix + job.id))?.sent &&
@@ -1813,6 +1814,24 @@ export function mount({
       status: 'SUCCESS',
     }),
     handed: (id, done) => saveOrder(id, { continued: done }),
+    clearHistory(j) {
+      // Only remove the hidden ingress once it has become a completed route.
+      // Standalone and legacy manual payouts have their own recovery records.
+      const ids = new Set([j.order?.id, j.retry?.order?.id, j.previousExitId])
+      if (j.deposit && j.step === 'done') {
+        const inbound = JSON.parse(localStorage.getItem(prefix + j.id))
+        if (inbound?.local && inbound.continued && !inbound.returned) {
+          ids.add(j.id)
+          localStorage.removeItem(prefix + j.id)
+        }
+      }
+      localStorage.removeItem('veil.exit.' + j.id)
+      for (const id of ids) {
+        if (!id) continue
+        for (const field of ['status', 'out', 'delivered', 'check'])
+          localStorage.removeItem('veil.' + field + '.' + id)
+      }
+    },
     reopen(id, problem) {
       const o = JSON.parse(localStorage.getItem(prefix + id))
       // An expired quote needs no decision: get a new one, but not forever.
@@ -1905,10 +1924,11 @@ export async function followPayout(
             Object.hasOwn(states, data.status),
         )
       } catch {
-        if (stopped()) break
+        if (!localStorage.getItem('veil.v4.' + j.id) || stopped()) break
         await delay(15000)
         continue
       }
+      if (!localStorage.getItem('veil.v4.' + j.id)) break
       const status = data.status
       const terminal = ['SUCCESS', 'FAILED', 'REFUNDED'].includes(status)
       const out = data.swapDetails?.amountOut

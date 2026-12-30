@@ -721,6 +721,18 @@ async function tokenRoute() {
     assert(!(await page.locator('.card.full').isVisible()))
     await content('Show details').click()
     assert(await page.locator('.card.full').isVisible())
+    if (process.env.CHECK_DELETE) {
+      await page.evaluate(() => localStorage.setItem('veil.out.other', '123'))
+      await content('Delete record').click()
+      await content('Delete this route and its keys for good?').click()
+      await page.locator('#content').waitFor({ state: 'hidden', timeout: 5000 })
+      const remaining = await page.evaluate(() => Object.keys(localStorage))
+      assert(remaining.includes('veil.out.other'))
+      for (const id of [j.id, j.order.id, j.retry?.order.id].filter(Boolean))
+        assert(!remaining.some(k => k.endsWith('.' + id)), 'Route metadata remained')
+      console.log('Deleted route and payout metadata, kept unrelated record')
+      return
+    }
     await content('View NEAR Intents').click()
     await content('Swap complete').waitFor()
     assert.equal(await page.evaluate(() => (window.own || []).length), 0)

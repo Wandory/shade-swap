@@ -2563,20 +2563,37 @@ function progress(id, error = '') {
     !running &&
     !(j.marketExit && (j.recovered || pendingExit(j))) &&
     !(j.forwarded && pendingExit(j) === 'Delivering via NEAR Intents') &&
-    (j.step === 'done' || (j.step === 'entry' && !j.pending))
+    (j.step === 'done' || (j.step === 'entry' && !j.pending && !j.deposit))
   ) {
-    const remove = button('Delete record', () => {
+    const remove = button('Delete record', async () => {
       if (!remove.dataset.armed) {
         remove.dataset.armed = '1'
         remove.classList.add('danger')
         remove.textContent = 'Delete this route and its keys for good?'
         return
       }
-      void erase(id)
-      localStorage.removeItem(key(id))
-      if (activeId === id) near.resetPlan()
-      modal.close()
-      toast('Record deleted', '', 'info')
+      remove.disabled = true
+      try {
+        await navigator.locks.request('veil:' + id, { ifAvailable: true }, async (held) => {
+          check(held, 'This swap is busy')
+          await navigator.locks.request('veil:exit:' + id, { ifAvailable: true }, async (exit) => {
+            const current = load(id)
+            check(exit && current && current.rev === j.rev && !current.pending,
+              'Reopen this swap before deleting it')
+            check(!current.marketExit || !pendingExit(current), 'Payout still pending')
+            await clearDeposit(id, true)
+            await erase(id, true)
+            near.clearHistory(current)
+            localStorage.removeItem(key(id))
+          })
+        })
+        if (activeId === id) near.resetPlan()
+        if (view === id && modal.open) modal.close()
+        toast('Record deleted', '', 'info')
+      } catch {
+        remove.disabled = false
+        toast('Record not deleted', 'Reopen the swap and try again.', 'warn')
+      }
     })
     acts.append(remove)
   }
@@ -2830,11 +2847,7 @@ async function run(id) {
               }
               if (exhausted) throw e
               // Step names only: no addresses or amounts.
-              console.warn(
-                'Veil repeats',
-                j.step,
-                String(e.shortMessage || e.message).slice(0, 120),
-              )
+              console.warn('Veil repeats', j.step)
               // Waiting for the bridge is normal. A server that cannot pay is not.
               if (retries > 1 && noServer.test(e.message)) hiccup = e.message
               else if (retries > 2 && !e.retry)

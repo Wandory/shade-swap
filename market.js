@@ -80,6 +80,7 @@ export async function resendExit(j, seed, client, requote, save, refunded) {
       value,
       to,
     })
+    if (j.retry) j.previousExitId = j.retry.order.id
     j.retry = { order, wire, hash: keccak256(wire), nonce }
     j.forwarded = false
     save(j)

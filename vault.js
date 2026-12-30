@@ -225,8 +225,9 @@ export async function restore(j, invoke = prove) {
 export function lock(id) {
   open.delete(id)
 }
-export async function erase(id) {
+export async function erase(id, strict = false) {
   lock(id)
+  if (strict) return dropKeys(id)
   await dropKeys(id).catch(() => {})
 }
 export function hasKeys(j) {
@@ -400,7 +401,7 @@ export async function takePlanned(j, step, side, fields) {
   } catch (e) {
     if (started !== era) throw e
     // The step is then built from scratch, the slow way.
-    console.warn('Veil plan', step, String(e.message).slice(0, 120))
+    console.warn('Veil plan', step)
     dropPlan(j)
     return null
   }

@@ -43,7 +43,7 @@ const [chain, collected, relay, gasPrice, latest, pending] = await Promise.all([
   at('pending'),
 ])
 check(chain === 1, 'Wrong network')
-console.log(
+if (!live) console.log(
   `collected ${formatEther(collected)} ETH, relay ${formatEther(relay)} ETH`,
 )
 // A fixed nonce: a repeated run replaces this transaction, never adds to it.
@@ -87,8 +87,8 @@ async function addLiquidity() {
     return console.log('Waiting for lower LP gas costs or more operating ETH')
   if (!live || env.LP_LIVE !== 'yes')
     return console.log('LP batch simulated. Signing off.')
-  const hash = await wallet.sendTransaction({ ...tx, ...price, gas })
-  console.log('LP batch submitted', hash)
+  await wallet.sendTransaction({ ...tx, ...price, gas })
+  console.log('LP batch submitted')
 }
 
 async function buyOct() {
@@ -121,7 +121,7 @@ async function buyOct() {
     rate,
     largest,
   })
-  console.log(`relay ${formatUnits(oct, 6)} OCT, ${plan.reason}`)
+  console.log(plan.reason)
   if (!plan.spend) return false
   const expected = await quote(true, plan.spend)
   const fair = (rate * plan.spend) / 10n ** 18n
@@ -149,7 +149,8 @@ async function buyOct() {
   // Written first: a crash after sending must not lead to a second purchase.
   writeFileSync(stateFile, JSON.stringify({ lastBuy: Date.now() }))
   const hash = await wallet.sendTransaction({ ...tx, ...price, gas: gas / 10n })
-  console.log(`spent ${label} ${hash}`)
+  // The funding report reads these two references and verifies amounts on chain.
+  console.log(`spent OCT ${hash}`)
   return true
 }
 async function moveEth() {
@@ -173,6 +174,6 @@ async function moveEth() {
     gas: 21000n,
     ...price,
   })
-  console.log(`sent ${formatEther(plan.send)} ETH ${hash}`)
+  console.log(`sent ETH ${hash}`)
   return true
 }

@@ -78,7 +78,8 @@ export async function checkDeposit(j, client) {
     .catch(() => {})
   return true
 }
-export const clearDeposit = (id) => forget(slot(id)).catch(() => {})
+export const clearDeposit = (id, strict = false) =>
+  strict ? forget(slot(id)) : forget(slot(id)).catch(() => {})
 export async function returnPlan(client, address, to) {
   const [balance, price, code] = await Promise.all([
     client.getBalance({ address }),

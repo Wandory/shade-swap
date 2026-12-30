@@ -3,7 +3,7 @@ Description=Build aggregate Shade relay funding report
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/veil
-ExecStart=/bin/bash -o pipefail -c "/usr/bin/journalctl -u veil-topup.service --no-pager -o cat --until 'today' | /usr/sbin/runuser -u veil -- /usr/local/bin/node deploy/relay-report.mjs"
+ExecStart=/bin/bash -o pipefail -c "/usr/bin/journalctl -u veil-topup.service --no-pager -o cat --until 'today' | /usr/sbin/runuser -u veil -- /usr/local/bin/node deploy/run-job.mjs report"
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/veil

@@ -166,7 +166,7 @@ export async function mint(j) {
         // These calls only read. "Failure(...)" is the relayer's own trouble: the
         // epoch is too young, or its node has not caught up. Waiting is safe.
         if (/^Failure\(/.test(e.message)) {
-          console.warn('bridge', method, e.message.slice(0, 160))
+          console.warn('bridge waiting', method)
           throw new Notice(
             'The bridge is not ready yet. This usually takes 5 to 15 minutes.',
             { retry: true },
