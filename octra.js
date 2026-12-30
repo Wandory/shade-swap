@@ -39,7 +39,7 @@ export async function rpc(
       }
       throw new Notice(
         'The Octra node is limiting requests. Try again in a moment.',
-        { retry: method !== 'octra_submit' },
+        { retry: true },
       )
     }
     check(response.ok, 'The Octra node did not answer · ' + response.status, {

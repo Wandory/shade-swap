@@ -212,6 +212,23 @@ test('bridge trouble is a wait, unknown errors are not', async () => {
   }
 })
 
+test('429 and 502 defer submission to the route without a blind retry', async () => {
+  const previous = global.fetch
+  try {
+    for (const status of [429, 502]) {
+      let calls = 0
+      global.fetch = async () => {
+        calls++
+        return new Response(null, { status })
+      }
+      await assert.rejects(rpc('octra_submit', [{}]), (e) => e.retry === true)
+      assert.equal(calls, 1)
+    }
+  } finally {
+    global.fetch = previous
+  }
+})
+
 test('a node that asks to retry is asked again, a submission is not', async () => {
   const previous = global.fetch
   const message = 'committed state changed during read; retry'
