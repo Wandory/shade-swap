@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Veil relay balance
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=30min
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

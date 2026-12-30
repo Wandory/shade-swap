@@ -1,0 +1,258 @@
+/* Full-width analytics */
+.mast + main:has(#analyticsPanel:not([hidden])) {
+  width: min(94vw, 1600px);
+  padding: 24px 0;
+}
+#analyticsPanel .statGrid {
+  gap: 15px;
+  margin-bottom: 38px;
+}
+#analyticsPanel .stat {
+  min-width: 0;
+  padding: clamp(16px, 1.65vw, 28px);
+  border: 1px solid #e6e9f1;
+  border-radius: 18px;
+  box-shadow: 0 3px 14px #25375604;
+}
+#analyticsPanel .stat > strong {
+  font-size: clamp(24px, 2.4vw, 40px);
+}
+#analyticsPanel .stat > small {
+  font-size: 13px;
+}
+#analyticsPanel .stat > span {
+  font-size: 15px;
+}
+#analyticsPanel .capacity {
+  padding-right: 116px;
+}
+#analyticsPanel .dial {
+  right: 22px;
+}
+#analyticsPanel .report {
+  justify-content: flex-start;
+}
+.report > b,
+.impact > b {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.report .plotTabs {
+  justify-content: start;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 6px 0;
+}
+.report .plotTabs button {
+  font-size: 13px;
+}
+.report .plotTabs button:hover {
+  background: #f3f5f9;
+}
+.timeline,
+.ledger,
+.timing,
+.orbit {
+  grid-column: span 2;
+}
+.batchPlot {
+  height: 138px;
+  display: flex;
+  gap: 6px;
+  align-items: end;
+  overflow: auto;
+  background: repeating-linear-gradient(
+    0deg,
+    #edf0f5 0 1px,
+    transparent 1px 25%
+  );
+}
+.batchColumn {
+  flex: 1;
+  min-width: 20px;
+  max-width: 70px;
+  height: 100%;
+  display: flex;
+  align-items: end;
+}
+.batchColumn span {
+  background: var(--accent);
+  height: var(--height);
+  width: 100%;
+  border-radius: 6px 6px 0 0;
+}
+.batchColumn:is(:hover, :focus-visible) span {
+  background: var(--accent-text);
+}
+.plotFrame {
+  position: relative;
+  margin-top: 12px;
+  padding-top: 46px;
+}
+.plotTip {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  z-index: 1;
+  max-width: 100%;
+  background: #172237;
+  color: white;
+  border-radius: 10px;
+  padding: 9px 13px;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 4px 12px #11182714;
+}
+.plotTip b {
+  font-size: 13px;
+}
+.plotDates {
+  display: flex;
+  justify-content: space-between;
+}
+#analyticsPanel > .reloadData {
+  background: var(--accent-soft);
+  padding: 11px 16px;
+  border-radius: 10px;
+  color: var(--accent-text);
+  margin-bottom: 18px;
+}
+.metricRow {
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  color: #606675;
+  font-variant-numeric: tabular-nums;
+}
+.metricRow b {
+  text-align: right;
+  color: #171921;
+  font-weight: 485;
+}
+.metricRow + .metricRow {
+  border-top: 1px solid #eef0f4;
+}
+.metricRow[style] span:before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 8px;
+  background: var(--swatch);
+}
+.stageStrip {
+  display: flex;
+  gap: 3px;
+  border-radius: 7px;
+  overflow: hidden;
+  height: 23px;
+  margin: 18px 0;
+}
+.fundingGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+  margin-top: 12px;
+}
+.fundingGrid strong {
+  display: block;
+  font-size: 23px;
+  letter-spacing: -0.04em;
+  margin-top: 5px;
+}
+.networkChart {
+  display: grid;
+  grid-template-columns: minmax(105px, 40%) 1fr;
+  gap: 24px;
+  align-items: center;
+  margin-top: 10px;
+}
+.networkRing {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  width: 100%;
+  max-width: 192px;
+  justify-self: center;
+}
+.networkRing > div {
+  background: white;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  width: 74%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.networkRing strong {
+  font-size: 28px;
+}
+.report .reloadData {
+  align-self: start;
+  margin: 5px 0;
+}
+.report .statLine {
+  grid-template-columns: 100px 1fr 84px;
+}
+#analyticsPanel .impact .track div {
+  border-radius: 3px;
+}
+#analyticsPanel .impact {
+  gap: 13px;
+}
+@media (max-width: 1000px) {
+  #analyticsPanel .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  #analyticsPanel .impact {
+    grid-row: auto;
+  }
+  .fundingGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 550px) {
+  #analyticsPanel .statGrid {
+    gap: 7px;
+  }
+  #analyticsPanel .stat {
+    padding: 13px;
+  }
+  #analyticsPanel .stat > strong,
+  .fundingGrid strong {
+    font-size: 19px;
+  }
+  #analyticsPanel .stat > small,
+  #analyticsPanel .stat > span {
+    font-size: 12px;
+  }
+  #analyticsPanel .capacity {
+    padding-right: 94px;
+  }
+  #analyticsPanel .dial {
+    right: 10px;
+  }
+  .metricRow {
+    font-size: 13px;
+  }
+  .networkChart {
+    gap: 14px;
+  }
+  .report .plotTabs button {
+    padding: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #limits .rows {
+    animation: none;
+  }
+}
+.metricRow span { min-width: 0; overflow-wrap: anywhere; }
+.metricRow b { flex-shrink: 0; max-width: 60%; overflow-wrap: anywhere; }
+.networkChart > div { min-width: 0; }

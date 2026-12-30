@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh Shade funding totals daily
+[Timer]
+OnCalendar=*-*-* 00:25:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

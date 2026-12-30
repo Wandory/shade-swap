@@ -1,0 +1,19 @@
+[Unit]
+Description=Move collected Veil fees to the relay wallet in one batch
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=veil-fees
+Group=veil-fees
+WorkingDirectory=/opt/veil
+EnvironmentFile=/etc/veil/fees.env
+ExecStart=/usr/local/bin/node deploy/topup.mjs
+TimeoutStartSec=120
+StateDirectory=veil-fees
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes

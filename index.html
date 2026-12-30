@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#f4f4f5" />
+    <title>Shade Swap</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      sizes="any"
+      href="/assets/shade-tab.svg"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <a
+        class="wordmark"
+        href="#swap"
+        aria-label="Shade Swap home"
+        title="Shade Swap"
+      ></a>
+      <div class="tabs" role="navigation" aria-label="Main">
+        <a href="#swap" id="home" aria-current="page">Swap</a>
+        <a href="#analytics">Analytics</a>
+        <a href="#docs">Docs</a>
+      </div>
+      <div class="account">
+        <button id="settings" aria-label="Settings">
+          <i data-lucide="sliders-horizontal"></i>
+        </button>
+        <button id="wallet">
+          <span>Connect</span><i data-lucide="chevron-down"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <article id="swapPanel">
+        <div id="octraForm">
+          <div class="swapInputs">
+            <section>
+              <div class="row balance-row">
+                <span>Swap from</span>
+                <button type="button" id="balance" title="Refresh ETH balance">
+                  Balance
+                </button>
+              </div>
+              <div class="row value">
+                <input
+                  aria-label="Amount"
+                  id="amount"
+                  placeholder="0.00"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  maxlength="60"
+                /><button class="coin" id="from"></button>
+              </div>
+              <div class="row">
+                <small id="usd"></small>
+                <div id="parts">
+                  <button>25%</button><button>50%</button><button>75%</button
+                  ><button data-max>Max</button>
+                </div>
+              </div>
+            </section>
+            <section id="receive">
+              <div class="row">
+                <span>To</span>
+                <small id="mode"></small>
+              </div>
+              <div class="row value">
+                <output id="out"></output><button class="coin" id="to"></button>
+              </div>
+              <div class="row">
+                <small id="usdOut"></small>
+                <button
+                  id="quote"
+                  aria-label="Refresh quote"
+                  title="Refresh quote"
+                >
+                  <svg class="ring" viewBox="0 0 20 20" aria-hidden="true">
+                    <circle cx="10" cy="10" r="8" />
+                    <circle cx="10" cy="10" r="8" pathLength="1" />
+                  </svg>
+                </button>
+              </div>
+            </section>
+            <label for="recipient">Recipient</label>
+            <div class="address">
+              <i data-lucide="wallet"></i
+              ><input
+                id="recipient"
+                placeholder="Recipient address · 0x…"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="recipientHint"
+              /><button id="paste" aria-label="Paste address">
+                <i data-lucide="clipboard"></i>
+              </button>
+            </div>
+            <small id="recipientHint" class="fieldHint" role="status"></small>
+            <button id="route" aria-expanded="false" aria-controls="routeSteps">
+              <span id="map"></span><i data-lucide="chevron-right"></i>
+            </button>
+            <ol class="stepList" id="routeSteps" hidden></ol>
+            <p id="info" class="hint" hidden></p>
+          </div>
+          <div id="limits"></div>
+          <div class="swapActions">
+            <p id="risk">
+              The final amount may be significantly higher or lower than shown.
+              OCT and token prices, liquidity and fees can change. By starting,
+              you authorize automatic payout at the available rate, including up
+              to two retries with network fees, without further approval. Keep
+              this tab open. Experimental — you could lose the entire amount.
+            </p>
+            <button class="primary" id="start">Swap</button>
+            <div id="msg" role="status"></div>
+            <nav>
+              <button id="historyBtn">
+                <i data-lucide="history"></i>History
+              </button>
+              <button id="power">
+                <i data-lucide="cpu"></i><span id="powerLabel">Threads</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      </article>
+      <div id="analyticsPanel" class="page" hidden></div>
+      <div id="docsPanel" class="page" hidden></div>
+    </main>
+    <dialog aria-labelledby="dialogTitle">
+      <div class="row">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

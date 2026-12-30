@@ -1,0 +1,36 @@
+{
+  "name": "shade-swap",
+  "version": "0.2.0",
+  "description": "Browser-based swaps through Ethereum, Octra and NEAR Intents",
+  "main": "service.mjs",
+  "scripts": {
+    "test": "node --test --test-isolation=none \"tests/unit/*.test.*\"",
+    "dev": "npm run build && node service.mjs",
+    "build": "vite build",
+    "postbuild": "node -e \"require('node:fs').copyFileSync('dist/index.html','dist/rabby.html')\"",
+    "start": "node service.mjs",
+    "contracts:liquidity": "node contracts/build-liquidity.mjs",
+    "simulate:liquidity": "node contracts/simulate-liquidity.mjs",
+    "contracts": "node contracts/build.mjs",
+    "proofs": "node wasm/test.mjs",
+    "check-ui": "node tests/browser/browser-flow.mjs",
+    "verify": "node contracts/verify.mjs",
+    "check-quote": "node scripts/quote.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/manrope": "^6.0.0",
+    "lucide": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "viem": "^2.58.15",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "solc": "^0.8.30"
+  },
+  "private": true,
+  "license": "UNLICENSED"
+}

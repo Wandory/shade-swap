@@ -1,0 +1,28 @@
+[Unit]
+Description=Veil relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=veil
+Group=veil
+WorkingDirectory=/opt/veil
+EnvironmentFile=/etc/veil/env
+Environment=HOST=127.0.0.1 PORT=4173 VEIL_DB=/var/lib/veil/veil.sqlite
+ExecStart=/usr/local/bin/node service.mjs
+Restart=always
+RestartSec=3
+UMask=0077
+StateDirectory=veil
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

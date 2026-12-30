@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Veil · Top up relay</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <article id="topup">
+        <h2>Top up the relay with OCT</h2>
+        <p class="hint">
+          Sends OCT from your Ethereum wallet through the Octra bridge, straight
+          to the relay. Two signatures: allow the exact amount, then bridge it.
+        </p>
+        <section>
+          <div class="row"><span>AMOUNT</span><small id="have"></small></div>
+          <div class="row value">
+            <input
+              id="sum"
+              value="10"
+              inputmode="decimal"
+              aria-label="Amount"
+            />
+            <strong>OCT</strong>
+          </div>
+        </section>
+        <div id="facts"></div>
+        <button class="primary" id="go">Connect wallet</button>
+        <div id="msg" role="status"></div>
+      </article>
+    </main>
+    <script type="module" src="/topup-page.js"></script>
+  </body>
+</html>
