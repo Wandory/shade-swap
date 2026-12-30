@@ -216,3 +216,67 @@ test('existing code cannot finish a pending token recovery, even at deploy step'
   assert.equal(j.recoverHash, null)
   assert.equal(j.recoverLost, 0)
 })
+import { nativeReserve } from '../../holdings.js'
+test('Max on Base and Optimism includes L1 fees in the reserve', async () => {
+  for (const [network, chain] of [
+    ['base', '0x2105'],
+    ['op', '0xa'],
+  ]) {
+    const provider = {
+      request: async ({ method }) => {
+        if (method === 'eth_chainId') return chain
+        if (method === 'eth_gasPrice') return '0x2'
+        if (method === 'eth_estimateGas') return '0x5208'
+        if (method === 'eth_call') return '0x' + '64'.padStart(64, '0')
+        throw Error(method)
+      },
+    }
+    assert.equal(
+      await nativeReserve(provider, network, '0x' + '12'.repeat(20), 1000000n),
+      84200n,
+    )
+  }
+})
+test('unpaid manual orders expire but a detected payment remains trackable', () => {
+  const store = storage()
+  const deadline = new Date(5000).toISOString()
+  store['veil.near.old'] = JSON.stringify({
+    id: 'old',
+    a: { blockchain: 'btc' },
+    req: { deadline },
+    q: { deadline },
+    created: 1,
+    plan: { stage: 'in' },
+  })
+  assert.equal(incomingOrder(store, 6000), undefined)
+  store['veil.status.old'] = 'PROCESSING'
+  assert.equal(incomingOrder(store, 6000).id, 'old')
+})
+test('delegated and contract addresses require a successful return simulation', async () => {
+  let simulated, tx
+  const client = {
+    getBalance: async () => 1000000000n,
+    getGasPrice: async () => 100n,
+    getCode: async () => '0xef0100' + '21'.repeat(20),
+    estimateGas: async () => 40000n,
+    call: async (args) => {
+      simulated = args
+    },
+    getTransactionCount: async () => 0,
+    sendRawTransaction: async ({ serializedTransaction: w }) => {
+      tx = parseTransaction(w)
+      return keccak256(w)
+    },
+    waitForTransactionReceipt: async () => ({ status: 'success' }),
+  }
+  const key = '0x' + '33'.repeat(32),
+    to = '0x' + '12'.repeat(20)
+  await sendBack(key, client, to)
+  assert.equal(simulated.to, tx.to)
+  assert.equal(simulated.value, tx.value)
+  assert.equal(tx.gas, 48000n)
+  client.call = async () => {
+    throw Error('Recipient rejected transfer')
+  }
+  await assert.rejects(sendBack(key, client, to), /rejected/)
+})

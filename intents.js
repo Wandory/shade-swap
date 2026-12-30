@@ -194,6 +194,12 @@ export function incomingOrder(store, now = Date.now()) {
       'PROCESSING',
       'INCOMPLETE_DEPOSIT',
     ].includes(status)
+    if (
+      !known &&
+      !o.sent &&
+      (status === 'EXPIRED' || now >= orderExpiry(o.req, o.q))
+    )
+      continue
     if (!known && !o.sent && chainId(o.a.blockchain) && o.q.depositMemo == null)
       continue
     candidates.push({ o, priority: known ? 2 : o.sent ? 1 : 0 })
@@ -289,6 +295,7 @@ export function mount({
   note,
   busy,
   autoQuote,
+  cancelQuote,
   onArrive,
   newDeposit,
   startFrom,
@@ -561,6 +568,7 @@ export function mount({
     return n
       ? {
           n,
+          assetId: pair[0].assetId,
           decimals: pair[0].decimals,
           native: native(pair[0]),
           network:
@@ -991,6 +999,8 @@ export function mount({
     }
   }
   async function run(start) {
+    if (start) cancelQuote()
+    let needsApproval = false
     const [a, b] = pair
     if (native(a) && native(b)) return start ? originalStart() : originalPrice()
     const v = ++version,
@@ -1016,6 +1026,7 @@ export function mount({
       const req = native(a) ? null : request(a, eth, x, source, refundAddress())
       feedback('Checking each part of the route…')
       busy(true)
+      await load()
       const first = req ? await quote(req) : null
       const reserve = await gas()
       const amountETH = first ? BigInt(first.minAmountOut) - reserve : x
@@ -1065,7 +1076,37 @@ export function mount({
         return feedback(
           'Estimate only. The Octra service is not connected, so you cannot pay yet.',
         )
+      const out = Number(
+        formatUnits(BigInt(last?.amountOut ?? middle.out), b.decimals),
+      )
+      const paid = Number(amount) * (native(a) ? eth.price : a.price)
+      const got = out * (native(b) ? eth.price : b.price)
+      check(
+        paid > 0 && got > 0 && eth.price > 0,
+        'Price data unavailable. Refresh the quote before signing.',
+      )
+      const fee = Number(formatUnits(middle.fee, 18)),
+        paidEth = paid / eth.price,
+        loss = 100 - (100 * got) / paid
+      showCosts({
+        from: a,
+        to: b,
+        out,
+        paid,
+        got,
+        paidEth,
+        fee,
+        lp: Number(formatUnits(middle.lp || 0n, 18)),
+        impact: middle.impact,
+        poolFee: middle.poolFee,
+        loss,
+        swapIn: loss - (100 * fee) / paidEth - middle.impact - middle.poolFee,
+      })
       if (!start) return
+      if (!agree()) {
+        needsApproval = true
+        return
+      }
       if (first)
         return await place(a, eth, req, first, {
           stage: 'in',
@@ -1088,12 +1129,12 @@ export function mount({
     } finally {
       if (v === version) {
         busy(false)
-        $('start').textContent = 'Swap'
+        if (!needsApproval) $('start').textContent = 'Swap'
       }
     }
   }
   $('quote').onclick = () => (pair.every(native) ? originalPrice() : guess())
-  $('start').onclick = () => agree() && run(true)
+  $('start').onclick = () => run(true)
   async function resume(job) {
     const { dest, final, amountETH } = job.plan
     const saved = JSON.parse(localStorage.getItem(prefix + job.id))
@@ -1512,6 +1553,26 @@ export function mount({
     const open = () => modal.open && status.isConnected
     // Keep following this session's own order with the window closed.
     const alive = () => open() || tracked === job.id
+    const unpaid = () =>
+      !job.automatic &&
+      !JSON.parse(localStorage.getItem(prefix + job.id))?.sent &&
+      ![
+        'KNOWN_DEPOSIT_TX',
+        'PROCESSING',
+        'INCOMPLETE_DEPOSIT',
+        'SUCCESS',
+      ].includes(localStorage.getItem('veil.status.' + job.id))
+    const stop = () => {
+      if (tracked === job.id) tracked = null
+      spin.hidden = true
+    }
+    modal.addEventListener(
+      'close',
+      () => {
+        if (!open() && unpaid()) stop()
+      },
+      { once: true },
+    )
     async function poll() {
       if (!alive()) return
       try {
@@ -1523,7 +1584,9 @@ export function mount({
             data.quoteResponse?.quote?.depositAddress === q.depositAddress,
         )
         const pending = s === 'PENDING_DEPOSIT',
-          end = ['SUCCESS', 'FAILED', 'REFUNDED'].includes(s)
+          end =
+            ['SUCCESS', 'FAILED', 'REFUNDED', 'EXPIRED'].includes(s) ||
+            (pending && unpaid() && Date.now() >= expiry)
         refreshPath(
           incoming
             ? s === 'SUCCESS'
@@ -1610,11 +1673,18 @@ export function mount({
             () => resume(job).catch((e) => line(e.message, 'warning')),
             'primary',
           )
-        if (end) return
+        if (end) return stop()
       } catch {
         pay.replaceChildren()
         status.textContent =
           '1Click has not confirmed the status yet. Do not send funds, checking again.'
+      }
+      if (
+        Date.now() > expiry + 86400000 ||
+        (unpaid() && Date.now() >= expiry)
+      ) {
+        status.textContent = 'Check your payment in History. Do not send again.'
+        return stop()
       }
       if (alive()) setTimeout(poll, 6000)
     }

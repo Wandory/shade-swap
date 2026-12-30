@@ -79,14 +79,42 @@ export async function checkDeposit(j, client) {
   return true
 }
 export const clearDeposit = (id) => forget(slot(id)).catch(() => {})
+export async function returnPlan(client, address, to) {
+  const [balance, price, code] = await Promise.all([
+    client.getBalance({ address }),
+    client.getGasPrice(),
+    client.getCode({ address: to }),
+  ])
+  const gasPrice = (price * 12n) / 10n + 1n
+  let gas = 21000n
+  const contract = code && code !== '0x'
+  if (contract) {
+    const sample = balance - gas * gasPrice
+    check(sample > 0n, 'Not enough ETH for a return.')
+    const estimate = await client.estimateGas({
+      account: address,
+      to,
+      value: sample / 2n,
+      gasPrice,
+    })
+    gas = (estimate * 12n + 9n) / 10n
+  }
+  const cost = gas * gasPrice
+  const value = balance - cost
+  check(value > 0n, 'Not enough ETH to cover a return.')
+  if (contract)
+    await client.call({ account: address, to, value, gas, gasPrice })
+  return { balance, gas, gasPrice, cost, value }
+}
 // The user's way out: everything back to the wallet that started the swap.
 export async function sendBack(key, client, to, limit) {
   const account = privateKeyToAccount(key)
-  const [balance, price, nonce] = await Promise.all([
-    client.getBalance({ address: account.address }),
-    client.getGasPrice(),
-    client.getTransactionCount({ address: account.address }),
-  ])
+  const { gas, gasPrice, cost, value } = await returnPlan(
+    client,
+    account.address,
+    to,
+  )
+  const nonce = await client.getTransactionCount({ address: account.address })
   check(
     (await client.getTransactionCount({
       address: account.address,
@@ -94,23 +122,13 @@ export async function sendBack(key, client, to, limit) {
     })) === nonce,
     'A transfer is already pending.',
   )
-  check(
-    !(await client.getCode({ address: to })),
-    'Automatic returns require an ordinary Ethereum account.',
-  )
-  const gasPrice = (price * 12n) / 10n + 1n
-  check(
-    !limit || gasPrice * 21000n <= limit,
-    'Gas changed. Check the return again.',
-  )
-  const value = balance - 21000n * gasPrice
-  check(value > 0n, 'There is not enough ETH left to pay for a transfer.')
+  check(!limit || cost <= limit, 'Gas changed. Check the return again.')
   const hash = await client.sendRawTransaction({
     serializedTransaction: await account.signTransaction({
       chainId: 1,
       type: 'legacy',
       nonce,
-      gas: 21000n,
+      gas,
       to,
       value,
       gasPrice,

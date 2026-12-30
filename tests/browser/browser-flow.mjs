@@ -510,7 +510,19 @@ async function tokenRoute() {
   }
   await page.fill('#amount', '3')
   await page.fill('#recipient', dest)
-  await page.waitForTimeout(800)
+  if (process.env.RISK) {
+    rate = '1000000000000000'
+    await page.click('#start')
+    await page.waitForFunction(() =>
+      document.querySelector('#start').textContent.includes('anyway'),
+    )
+    assert.equal(await page.evaluate(() => window.signs || 0), 0)
+    assert.match(await page.textContent('#limits'), /Gas & relay/)
+    assert.match(await page.textContent('#limits'), /Deposit gas is separate/)
+    console.log('Fresh risk warning before wallet signature')
+    return
+  }
+  if (!process.env.IMMEDIATE) await page.waitForTimeout(800)
   stall = true
   await page.click('#start')
   let closed = false
@@ -575,6 +587,10 @@ async function tokenRoute() {
   assert.equal(
     await page.getByText('Manual recovery', { exact: true }).count(),
     0,
+  )
+  assert.match(
+    await page.evaluate(() => window.beforeSign),
+    /Deposit gas is separate/,
   )
   await shot('bridge-dashboard')
   assert.equal(await page.evaluate(() => window.signs), 1)
@@ -747,6 +763,7 @@ try {
           if (method === 'eth_call')
             return '0x' + (5000000).toString(16).padStart(64, '0')
           if (method === 'personal_sign') {
+            window.beforeSign = document.querySelector('#limits').textContent
             window.signs = (window.signs || 0) + 1
             if (window.rejectSign) throw { code: 4001, message: 'no' }
             return '0x' + 'ab'.repeat(65)

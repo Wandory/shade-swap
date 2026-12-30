@@ -24,6 +24,24 @@ import {
   adi,
 } from 'viem/chains'
 
+import { createPublicClient, custom } from 'viem'
+import { estimateL1Fee } from 'viem/op-stack'
+export async function nativeReserve(provider, network, account, value) {
+  const chain = chains[network]
+  const client = createPublicClient({
+    chain,
+    transport: custom(provider, { retryCount: 0 }),
+  })
+  const price = await client.getGasPrice()
+  const gas = await client.estimateGas({ account, to: account, value: 1n })
+  const l1 =
+    network === 'op' || network === 'base'
+      ? await estimateL1Fee(client, { to: account, value, gas })
+      : 0n
+  if ((await client.getChainId()) !== chain.id || price <= 0n || gas <= 0n)
+    throw Error('Check network gas and try again.')
+  return (price * gas + l1) * 2n
+}
 const chains = {
   eth: mainnet,
   base,

@@ -25,7 +25,7 @@ import {
 } from 'viem'
 import { amount, estimate, token } from './engine.js'
 import { mount, flow, icon, name as network } from './intents.js'
-import { switchTo, useAccount } from './holdings.js'
+import { switchTo, useAccount, nativeReserve } from './holdings.js'
 import { paintSteps, stepDetails } from './steps.js'
 import { dryRun } from './trial.js'
 import { measure } from './speed.js'
@@ -63,6 +63,7 @@ import {
   spendable,
   depositReserve,
   sendBack,
+  returnPlan,
 } from './deposit.js'
 import {
   gasFee,
@@ -295,22 +296,21 @@ for (const button of $('parts').children)
     }
     if (max && !have.native && have.network) {
       try {
-        await switchTo(provider, have.network)
-        const price = BigInt(await walletCall('eth_gasPrice', []))
-        const estimate = BigInt(
-          await walletCall('eth_estimateGas', [
-            { from: account, to: account, value: '0x1' },
-          ]),
-        )
-        n -= price * estimate * 2n
+        const wallet = provider,
+          owner = account
+        await switchTo(wallet, have.network)
+        n -= await nativeReserve(wallet, have.network, owner, n)
+        const current = near.spendable()
         check(
-          n > 0n && price > 0n && estimate > 0n,
-          'Not enough balance for network gas.',
+          wallet === provider &&
+            owner === account &&
+            current?.assetId === have.assetId &&
+            current.network === have.network &&
+            current.n === have.n &&
+            eq((await wallet.request({ method: 'eth_accounts' }))[0], owner),
+          'The account or asset changed. Try again.',
         )
-        check(
-          near.spendable()?.network === have.network,
-          'The network changed. Try again.',
-        )
+        check(n > 0n, 'Not enough balance for network gas.')
       } catch (e) {
         return note(errorText(e), 'warn')
       }
@@ -536,8 +536,9 @@ function showCosts({
       { ...timing, delay: 55, fill: 'backwards' },
     )
   }
-  accepted = null
+  const previousRisk = risky
   risky = impact > 10 || loss > 15 ? share(loss) : null
+  if (previousRisk !== risky) accepted = null
 }
 // A big loss needs a second press on a button that names it.
 let risky = null,
@@ -1098,7 +1099,10 @@ $('start').onclick = async (final) => {
     $('recipient').focus()
     return note('Enter a different, valid Ethereum address.', 'warn')
   }
-  if (q.enabled) return begin(final)
+  if (q.enabled) {
+    if (!final && !agree()) return
+    return begin(final)
+  }
   show('Review swap', '')
   const sum = el('div', '', 'summary')
   sum.append(
@@ -2247,7 +2251,12 @@ function progress(id, error = '') {
   }
   const completed = j.step === 'done' && j.paid && !pendingExit(j)
   let leftover
-  if ((completed || (j.step === 'done' && j.recovered)) && j.deposit && j.owner)
+  if (
+    (completed || (j.step === 'done' && j.recovered)) &&
+    j.deposit &&
+    j.owner &&
+    !j.leftoverReturned
+  )
     leftover = button('Check leftover ETH', async () => {
       try {
         await navigator.locks.request('veil:' + id, async () => {
@@ -2259,14 +2268,14 @@ function progress(id, error = '') {
               eq(saved.owner, j.owner),
             'Reopen the swap.',
           )
-          const balance = await client.getBalance({ address: saved.source })
-          const gas = 21000n * (((await client.getGasPrice()) * 12n) / 10n + 1n)
-          check(
-            balance > gas,
-            'Remaining ETH: ' +
-              formatEther(balance) +
-              '. A return would cost at least this much.',
+          check(!saved.leftoverReturned, 'This balance was already returned.')
+          const { balance, cost } = await returnPlan(
+            client,
+            saved.source,
+            saved.owner,
           )
+          const gas =
+            (cost * 125n) / 100n < balance ? (cost * 125n) / 100n : balance - 1n
           if (
             !confirm(
               'Return leftover ETH to your original Ethereum account ' +
@@ -2288,7 +2297,15 @@ function progress(id, error = '') {
               eq(depositAddress(key), saved.source),
               'Wrong deposit wallet.',
             )
-            const { value } = await sendBack(key, client, saved.owner, gas)
+            const { value, hash } = await sendBack(
+              key,
+              client,
+              saved.owner,
+              gas,
+            )
+            saved.leftoverReturned = { hash, value: String(value) }
+            persist(saved)
+            if (view === id && modal.open) progress(id)
             toast('ETH returned', formatEther(value) + ' ETH')
           } finally {
             lock(id)
@@ -2528,8 +2545,19 @@ function progress(id, error = '') {
     acts.append(toggle)
   }
   deep.append(acts, ...(ways ? [ways] : []))
-  if (leftover)
-    (board.querySelector('.facts')?.parentElement || board).append(leftover)
+  if (leftover) deep.append(leftover)
+  if (j.leftoverReturned) {
+    const link = el(
+      'a',
+      'Returned ' +
+        formatEther(BigInt(j.leftoverReturned.value)) +
+        ' ETH to original wallet',
+    )
+    link.href = 'https://etherscan.io/tx/' + j.leftoverReturned.hash
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    deep.append(link)
+  }
   $('content').append(board)
   if (
     !running &&
@@ -3053,6 +3081,7 @@ const near = mount({
   note,
   busy,
   autoQuote: () => autoQuote(),
+  cancelQuote: () => clearTimeout(quoteTimer),
   newDeposit,
   startFrom,
   takeBack,
