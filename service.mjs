@@ -114,13 +114,19 @@ db.exec(
   'CREATE TABLE IF NOT EXISTS settled_at(ticket TEXT PRIMARY KEY, at INTEGER)',
 )
 const stats = activity(db)
+// A reservation is a renewable capacity estimate, not the lifetime of a job.
+export function activeReserves(store, now) {
+  return store
+    .prepare(
+      `SELECT p.ticket,p.eth,p.oct FROM promised p
+    JOIN quotes q ON q.ticket=p.ticket
+    WHERE p.at > CASE WHEN q.bound IS NULL THEN ? ELSE ? END`,
+    )
+    .all(now - 900000, now - 86400000)
+}
 // Reserve the same ceiling enforced by the signer.
 async function covered(extra) {
-  const open = db
-    .prepare(
-      'SELECT p.ticket, p.eth, p.oct FROM promised p JOIN quotes q ON q.ticket=p.ticket WHERE q.bound IS NOT NULL OR p.at > ?',
-    )
-    .all(Date.now() - 900000)
+  const open = activeReserves(db, Date.now())
   let needEth = BigInt(extra?.eth || 0),
     needOct = BigInt(extra?.oct || 0)
   for (const o of open) {
@@ -210,9 +216,18 @@ async function revive(ticket, step, job, budget) {
       if (!/already known|known transaction/i.test(e.details || e.message))
         console.warn('resend', step, String(e.shortMessage).slice(0, 120))
     })
-  const balance = await eth.getBalance({
+  // With only this nonce outstanding, pending may already include its debit.
+  // Never credit it twice or count a pending incoming payment as available.
+  const pendingNonce = await eth.getTransactionCount({
     address: sponsor.address,
     blockTag: 'pending',
+  })
+  const balance = await eth.getBalance({
+    address: sponsor.address,
+    blockTag:
+      used === (old.nonce ?? 0) && pendingNonce <= used + 1
+        ? 'latest'
+        : 'pending',
   })
   if (
     oldMax * old.gas <= budget &&
@@ -517,6 +532,10 @@ async function verifyOrder(j) {
         .run(bind, fingerprint(j.ticket), bind).changes === 1,
       'This order was already used',
     )
+  db.prepare('UPDATE promised SET at=? WHERE ticket=?').run(
+    Date.now(),
+    fingerprint(j.ticket),
+  )
   return q
 }
 // What this order may still spend on gas after its earlier steps.
@@ -556,11 +575,12 @@ async function payoutPlan(j, exit) {
   )
   return settleFor(j, (now * 98n) / 100n)
 }
-async function relay(j) {
+async function relay(j, statusOnly = false) {
   const { topupFee } = await verifyOrder(j)
   const { ticket, step } = j
   const exit = payout(j)
   const old = get(ticket, step)
+  if (statusOnly && !old) return null
   if (!old) {
     check(
       !db.prepare('SELECT hash FROM outbox WHERE lane=?').get(laneFor(step)),
@@ -674,12 +694,14 @@ async function relay(j) {
     return broadcast({ step, hash, wire })
   }
   if (step === 'fund') {
-    if (!(await octConfirmation(old.hash))) return retryLost(old)
+    if (!(await octConfirmation(old.hash)))
+      return statusOnly ? null : retryLost(old)
     acknowledged(old.hash)
     return { hash: old.hash, confirmed: true }
   }
   const done = await settled(ticket, step, old)
   if (!done) {
+    if (statusOnly) return null
     const lost = db.prepare('SELECT 1 FROM outbox WHERE hash=?').get(old.hash)
     if (lost) return retryLost(old)
     return revive(ticket, step, old, await budgetFor(j, step))
@@ -724,10 +746,21 @@ function enqueue(request) {
     { retry: true },
   )
   const lane = laneFor(request.step)
-  const next = queues[lane]
-    .then(() => relay(request))
-    .finally(() => active.delete(id))
-  queues[lane] = next.catch(() => {})
+  async function dispatch() {
+    if (
+      typeof request.ticket === 'string' &&
+      typeof request.step === 'string' &&
+      get(request.ticket, request.step)
+    ) {
+      const status = await relay(request, true)
+      if (status) return status
+    }
+    // A prior request may have progressed while queued. Recheck before writing.
+    const action = queues[lane].then(() => relay(request))
+    queues[lane] = action.catch(() => {})
+    return action
+  }
+  const next = dispatch().finally(() => active.delete(id))
   active.set(id, next)
   return next
 }

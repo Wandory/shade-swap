@@ -77,6 +77,12 @@ test('operator only funds the verified route, uses one nonce per stage and never
           ? '0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3'
           : '0x'
       case 'eth_getBalance':
+        if (
+          gas === 0x40000n &&
+          params[1] === 'pending' &&
+          broadcasts.length === 1
+        )
+          return '0x0'
         return toHex(credited ? 10n ** 18n : 0n)
       case 'eth_blockNumber':
         return '0x20'
@@ -193,12 +199,14 @@ test('operator only funds the verified route, uses one nonce per stage and never
         throw Error(method)
     }
   }
+  let holdEstimate
   let sale = 8000000n
   let unknownHeader = true,
     dropped = null,
     gas = 0x10000n
   global.fetch = async (url, options) => {
     const { id, method, params } = JSON.parse(options.body)
+    if (method === 'eth_estimateGas' && holdEstimate) await holdEstimate()
     if (method === 'eth_estimateGas' && unknownHeader)
       return Response.json({
         jsonrpc: '2.0',
@@ -221,9 +229,8 @@ test('operator only funds the verified route, uses one nonce per stage and never
       FEE_ADDRESS: addr(4),
       ETH_RPC: 'https://fixture.invalid',
     })
-    const { enqueue, quote, allowed, feesFor, purgeSettled } = await import(
-      '../../service.mjs'
-    )
+    const { enqueue, quote, allowed, feesFor, purgeSettled, activeReserves } =
+      await import('../../service.mjs')
     const cap = 5000000n
     const limit = 600000n
     assert(feesFor(7n, limit, cap).maxFeePerGas * limit <= cap)
@@ -245,6 +252,8 @@ test('operator only funds the verified route, uses one nonce per stage and never
     tmp.exec(
       "INSERT INTO settled_at VALUES('settled',0),('open',0),('recent',1000000000); INSERT INTO promised VALUES('open',0); INSERT INTO quotes VALUES('settled',0),('open',0),('recent',0),('unknown',0)",
     )
+    for (const table of ['jobs', 'attempts'])
+      tmp.exec('INSERT INTO ' + table + " VALUES('settled',0)")
     purgeSettled(tmp, 31 * 86400000)
     assert.deepEqual(
       tmp
@@ -253,6 +262,24 @@ test('operator only funds the verified route, uses one nonce per stage and never
         .map((row) => row.ticket),
       ['open', 'recent', 'unknown'],
     )
+    for (const table of ['attempts', 'jobs', 'settled_at']) {
+      assert.equal(
+        tmp
+          .prepare(
+            'SELECT count(*) n FROM ' + table + " WHERE ticket='settled'",
+          )
+          .get().n,
+        0,
+      )
+    }
+    assert.equal(tmp.prepare('SELECT count(*) n FROM promised').get().n, 1)
+    tmp.exec(
+      "ALTER TABLE promised ADD COLUMN eth TEXT; ALTER TABLE promised ADD COLUMN oct TEXT; ALTER TABLE quotes ADD COLUMN bound TEXT; UPDATE quotes SET bound='bound' WHERE ticket='open'",
+    )
+    assert.equal(activeReserves(tmp, 3600000).length, 1)
+    assert.equal(activeReserves(tmp, 86400001).length, 0)
+    tmp.exec('UPDATE promised SET at=86400002')
+    assert.equal(activeReserves(tmp, 86400003).length, 1)
     tmp.close()
     // One address cannot flood the service, and does not affect another.
     const asks = (ip, n, at) =>
@@ -333,6 +360,39 @@ test('operator only funds the verified route, uses one nonce per stage and never
         )
         sale = 10000000n
       }
+      if (step === 'deploy') {
+        const entered = Promise.withResolvers(),
+          release = Promise.withResolvers()
+        holdEstimate = () => {
+          entered.resolve()
+          return release.promise
+        }
+        const slow = enqueue({ ...command })
+        await Promise.race([
+          entered.promise,
+          slow.then(() => assert.fail('expected gas estimation')),
+        ])
+        let timeout
+        try {
+          const checked = await Promise.race([
+            enqueue({ ...j, step: 'mint' }),
+            new Promise((_, reject) => {
+              timeout = setTimeout(
+                () => reject(Error('status blocked behind deploy')),
+                3000,
+              )
+            }),
+          ])
+          assert(checked.confirmed)
+        } finally {
+          clearTimeout(timeout)
+          holdEstimate = null
+          release.resolve()
+        }
+        assert.equal((await slow).confirmed, false)
+        assert((await enqueue({ ...command })).confirmed)
+        continue
+      }
       const [a, b] = await Promise.all([
         enqueue({ ...command }),
         enqueue({ ...command }),
@@ -356,6 +416,7 @@ test('operator only funds the verified route, uses one nonce per stage and never
         assert.equal(x.data, y.data)
         assert.equal(x.to, y.to)
         assert(y.maxFeePerGas > x.maxFeePerGas)
+        assert(y.maxFeePerGas * y.gas <= 2n * BigInt(j.fee))
         gas /= 4n
         // A late receipt of either version finishes the step.
         const late = await enqueue({ ...command })
