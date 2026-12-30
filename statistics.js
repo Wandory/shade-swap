@@ -1,3 +1,4 @@
+import { showLP } from './lp-view.js'
 import './analytics.css'
 import { speeds } from './power.js'
 import { localMetrics, percentile, periods } from './analytics.js'
@@ -474,11 +475,24 @@ async function marketData(host) {
 }
 export function mountActivity(panel, near, finishedAt) {
   let last = 0
-  return function load() {
+  let previous
+  return function load(lp = false) {
+    if (lp !== previous) last = 0
+    previous = lp
     if (Date.now() - last < 30000) return
     last = Date.now()
     panel.innerHTML =
-      '<div class="chartHead"><h1>Analytics</h1><a href="#docs/metrics">How it’s measured ↗</a></div><p>Confirmed ETH payouts through Shade Swap</p><div class="statGrid" role="status">Loading totals…</div><div class="chartHead"><h2>Market &amp; bridge</h2><button class="reloadData">Refresh ↻</button></div><p>Shared Ethereum pool and bridge limits · updates every two minutes</p><div class="statGrid" role="status">Reading Ethereum…</div><div class="chartHead"><h2>Route insights</h2><small>This browser only</small></div><p>Completed swaps saved on this device</p><div class="statGrid personal"></div>'
+      '<div class="chartHead"><h1>Analytics</h1><a href="#docs/' +
+      (lp ? 'liquidity' : 'metrics') +
+      '">How it’s measured ↗</a></div><div class="lpTabs" role="navigation" aria-label="Analytics views"><a href="#analytics">Overview</a><a href="#analytics/lp">Liquidity (LP)</a></div>'
+    panel
+      .querySelectorAll('.lpTabs a')
+      [lp ? 1 : 0].setAttribute('aria-current', 'page')
+    if (lp) return showLP(panel)
+    panel.insertAdjacentHTML(
+      'beforeend',
+      '<p>Confirmed ETH payouts through Shade Swap</p><div class="statGrid" role="status">Loading totals…</div><div class="chartHead"><h2>Market &amp; bridge</h2><button class="reloadData">Refresh ↻</button></div><p>Shared Ethereum pool and bridge limits · updates every two minutes</p><div class="statGrid" role="status">Reading Ethereum…</div><div class="chartHead"><h2>Route insights</h2><small>This browser only</small></div><p>Completed swaps saved on this device</p><div class="statGrid personal"></div>',
+    )
     const privatePanel = panel.querySelector('.personal')
     const toggle = el('button', 'Show my stats', 'reloadData')
     privatePanel.before(toggle)

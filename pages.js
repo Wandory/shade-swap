@@ -290,7 +290,7 @@ export function mountPages($, near, finishedAt) {
       if (selected) link.setAttribute('aria-current', 'page')
       else link.removeAttribute('aria-current')
     }
-    if (current === '#analytics') activity()
+    if (current === '#analytics') activity(id === 'lp')
     else
       $('analyticsPanel').querySelector('button[aria-expanded="true"]')?.click()
     const target = current === '#docs' && $('chapter-' + id)

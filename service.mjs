@@ -1,4 +1,5 @@
 import { marketSnapshot } from './market-snapshot.mjs'
+import { lpSnapshot } from './lp-snapshot.mjs'
 import { activity } from './activity.mjs'
 import { rpcOrigins } from './holdings.js'
 import { pilotAccounts } from './pilot.mjs'
@@ -689,16 +690,17 @@ const types = {
 // How often one address may ask. A swap needs far less than this, and a script
 // cannot use up the nodes' limits or hold the relay's funds. Only Caddy sets the
 // header, and only it can reach this port.
-const readMarket = marketSnapshot(
-  createPublicClient({
-    chain: mainnet,
-    transport: http('https://ethereum-rpc.publicnode.com', {
-      retryCount: 0,
-      timeout: 4000,
-    }),
+const analyticsClient = createPublicClient({
+  chain: mainnet,
+  transport: http('https://ethereum-rpc.publicnode.com', {
+    retryCount: 0,
+    timeout: 4000,
   }),
-)
+})
+const readMarket = marketSnapshot(analyticsClient)
+const readLP = lpSnapshot(analyticsClient)
 const limits = {
+  '/service/liquidity': [30, 60000],
   '/service/market': [30, 60000],
   '/service/activity': [60, 60000],
   '/service/quote': [30, 60000],
@@ -756,9 +758,14 @@ const server = httpServer.createServer(async (req, res) => {
         'Too many requests from your network. Try again in a minute.',
         { retry: true },
       )
-      if (path === '/service/market' && req.method === 'GET') {
+      if (
+        ['/service/market', '/service/liquidity'].includes(path) &&
+        req.method === 'GET'
+      ) {
         try {
-          return res.end(await readMarket())
+          return res.end(
+            await (path === '/service/market' ? readMarket() : readLP()),
+          )
         } catch {
           res.writeHead(503)
           return res.end('{}')

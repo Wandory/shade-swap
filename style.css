@@ -2993,6 +2993,7 @@ dialog.topicSheet{inset:auto 0 0;margin:0 auto;width:min(100%,690px);max-width:1
 .statGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.impact{grid-row:auto}.stat{padding:15px}.capacity{padding-right:105px}
 }
 @media(max-width:600px){
+  .mast + main:has(#swapPanel:not([hidden])) {width:min(510px,calc(100% - 24px));}
 #swapPanel{padding:8px;border-radius:19px}#swapPanel section{padding:13px}#swapPanel .coin{padding:6px 10px 6px 6px}
 #swapPanel .value :is(input,output){font-size:36px}
 .reading{padding-inline:5px}.docFigure{padding:13px}.stops{flex-direction:column;gap:1px}.stops span{width:100%;padding:6px}.stops i{transform:rotate(90deg)}
