@@ -224,7 +224,7 @@ async function revive(ticket, step, job, budget) {
   const send = async (wire) =>
     eth.sendRawTransaction({ serializedTransaction: wire }).catch((e) => {
       if (!/already known|known transaction/i.test(e.details || e.message))
-        console.warn('resend', step, String(e.shortMessage).slice(0, 120))
+        console.warn('resend failed', step)
     })
   // With only this nonce outstanding, pending may already include its debit.
   // Never credit it twice or count a pending incoming payment as available.
@@ -271,7 +271,7 @@ async function revive(ticket, step, job, budget) {
   })
   const hash = keccak256(wire)
   note(ticket, step, hash, wire)
-  console.warn('repriced', step, hash)
+  console.warn('repriced', step)
   await send(wire)
   return { hash, confirmed: false }
 }
@@ -1016,7 +1016,7 @@ const server = httpServer.createServer(async (req, res) => {
     res.statusCode = path.startsWith('/service/') ? 503 : 404
     // Reasons only: requests hold addresses and order tickets.
     if (path.startsWith('/service/') && !e.retry)
-      console.error(path, e.name, String(e.message).slice(0, 200))
+      console.error('Service request failed', e instanceof Notice ? 'validation' : 'upstream')
     const message =
       e instanceof Notice
         ? e.message.slice(0, 220)
