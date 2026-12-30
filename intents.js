@@ -166,7 +166,44 @@ export function orderExpiry(req, q) {
     q.timeWhenInactive ? Date.parse(q.timeWhenInactive) : Infinity,
   )
 }
+export function incomingOrder(store, now = Date.now()) {
+  const candidates = []
+  for (const k of Object.keys(store)) {
+    if (!k.startsWith(prefix)) continue
+    let o
+    try {
+      o = JSON.parse(store.getItem(k))
+    } catch {
+      continue
+    }
+    if (
+      o?.plan?.stage !== 'in' ||
+      o.continued ||
+      o.returned ||
+      !o.a ||
+      !o.q ||
+      !o.req ||
+      !(now - o.created < 86400000)
+    )
+      continue
+    const status = store.getItem('veil.status.' + o.id)
+    if (['FAILED', 'REFUNDED'].includes(status)) continue
+    const known = [
+      'SUCCESS',
+      'KNOWN_DEPOSIT_TX',
+      'PROCESSING',
+      'INCOMPLETE_DEPOSIT',
+    ].includes(status)
+    if (!known && !o.sent && chainId(o.a.blockchain) && o.q.depositMemo == null)
+      continue
+    candidates.push({ o, priority: known ? 2 : o.sent ? 1 : 0 })
+  }
+  return candidates.sort(
+    (a, b) => b.priority - a.priority || b.o.created - a.o.created,
+  )[0]?.o
+}
 const states = {
+  EXPIRED: 'Order expired',
   PENDING_DEPOSIT: 'Waiting for payment',
   KNOWN_DEPOSIT_TX: 'Payment detected',
   INCOMPLETE_DEPOSIT: 'Incomplete payment',
@@ -1087,78 +1124,7 @@ export function mount({
     modal.close()
     await $('start').onclick()
   }
-  const watching = new Set()
-  async function follow(j, changed) {
-    const order = j.retry?.order || j.order
-    if (!j.forwarded || !order || watching.has(order.id)) return
-    const key = 'veil.status.' + order.id
-    const expired = () => {
-      if (
-        Date.now() <
-        (order.expiry || orderExpiry(order.req, order.q)) + 60000
-      )
-        return false
-      if (
-        ![null, 'PENDING_DEPOSIT', 'EXPIRED'].includes(
-          localStorage.getItem(key),
-        )
-      )
-        return false
-      localStorage.setItem(key, 'EXPIRED')
-      changed('EXPIRED')
-      return true
-    }
-    watching.add(order.id)
-    try {
-      const depositAddress = order.q.depositAddress
-      if (j.hashes.settle && !localStorage.getItem(key))
-        api('deposit/submit', {
-          txHash: j.retry?.hash || j.hashes.settle,
-          depositAddress,
-        }).catch(() => {})
-      while (localStorage.getItem('veil.v4.' + j.id)) {
-        let data
-        try {
-          data = await api('status?' + new URLSearchParams({ depositAddress }))
-          check(
-            data.quoteResponse?.quote?.depositAddress === depositAddress &&
-              data.quoteResponse?.quoteRequest?.recipient ===
-                order.req.recipient &&
-              data.quoteResponse.quoteRequest.destinationAsset ===
-                order.req.destinationAsset &&
-              Object.hasOwn(states, data.status),
-          )
-        } catch {
-          if (
-            expired() ||
-            Date.now() > Date.parse(order.req.deadline) + 86400000
-          )
-            break
-          await new Promise((resolve) => setTimeout(resolve, 15000))
-          continue
-        }
-        const status = data.status
-        const terminal = ['SUCCESS', 'FAILED', 'REFUNDED'].includes(status)
-        const out = data.swapDetails?.amountOut
-        if (status === 'SUCCESS' && /^\d+$/.test(out))
-          localStorage.setItem('veil.out.' + order.id, out)
-        const previous = localStorage.getItem(key)
-        if (status === 'SUCCESS' && previous !== status)
-          localStorage.setItem('veil.delivered.' + order.id, String(Date.now()))
-        localStorage.setItem(key, status)
-        if (previous !== status || terminal) changed(status)
-        if (
-          terminal ||
-          expired() ||
-          Date.now() > Date.parse(order.req.deadline) + 86400000
-        )
-          break
-        await new Promise((resolve) => setTimeout(resolve, 10000))
-      }
-    } finally {
-      watching.delete(order.id)
-    }
-  }
+  const follow = (j, changed) => followPayout(j, changed, api, localStorage)
   function exit(j) {
     if (j.v === 3) {
       if (j.marketExit && j.exitError && !j.forwarded) return
@@ -1790,19 +1756,7 @@ export function mount({
     },
     // After a reload: pick up a paid order that has not reached Octra yet.
     follow() {
-      const job = Object.keys(localStorage)
-        .filter((k) => k.startsWith(prefix))
-        .map((k) => JSON.parse(localStorage[k]))
-        .find(
-          (o) =>
-            o.plan?.stage === 'in' &&
-            (o.sent || !chainId(o.a?.blockchain) || o.q?.depositMemo != null) &&
-            !o.continued &&
-            Date.now() - o.created < 86400000 &&
-            !['FAILED', 'REFUNDED'].includes(
-              localStorage.getItem('veil.status.' + o.id),
-            ),
-        )
+      const job = incomingOrder(localStorage)
       if (job) track(job, true)
     },
     money,
@@ -1840,5 +1794,67 @@ export function mount({
       }
       return n
     },
+  }
+}
+
+const watching = new Set()
+export async function followPayout(
+  j,
+  changed,
+  api,
+  localStorage,
+  delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+) {
+  const order = j.retry?.order || j.order
+  if (!j.forwarded || !order || watching.has(order.id)) return
+  const key = 'veil.status.' + order.id
+  const stopped = () => {
+    if (Date.now() <= Date.parse(order.req.deadline) + 86400000) return false
+    localStorage.setItem('veil.check.' + order.id, '1')
+    changed('CHECK_STATUS')
+    return true
+  }
+  watching.add(order.id)
+  try {
+    const depositAddress = order.q.depositAddress
+    if (j.hashes.settle && !localStorage.getItem(key))
+      api('deposit/submit', {
+        txHash: j.retry?.hash || j.hashes.settle,
+        depositAddress,
+      }).catch(() => {})
+    while (localStorage.getItem('veil.v4.' + j.id)) {
+      let data
+      try {
+        data = await api('status?' + new URLSearchParams({ depositAddress }))
+        check(
+          data.quoteResponse?.quote?.depositAddress === depositAddress &&
+            data.quoteResponse?.quoteRequest?.recipient ===
+              order.req.recipient &&
+            data.quoteResponse.quoteRequest.destinationAsset ===
+              order.req.destinationAsset &&
+            Object.hasOwn(states, data.status),
+        )
+      } catch {
+        if (stopped()) break
+        await delay(15000)
+        continue
+      }
+      const status = data.status
+      const terminal = ['SUCCESS', 'FAILED', 'REFUNDED'].includes(status)
+      const out = data.swapDetails?.amountOut
+      if (status === 'SUCCESS' && /^\d+$/.test(out))
+        localStorage.setItem('veil.out.' + order.id, out)
+      const resumed = localStorage.getItem('veil.check.' + order.id)
+      localStorage.removeItem('veil.check.' + order.id)
+      const previous = localStorage.getItem(key)
+      if (status === 'SUCCESS' && previous !== status)
+        localStorage.setItem('veil.delivered.' + order.id, String(Date.now()))
+      localStorage.setItem(key, status)
+      if (previous !== status || terminal || resumed) changed(status)
+      if (terminal || stopped()) break
+      await delay(10000)
+    }
+  } finally {
+    watching.delete(order.id)
   }
 }

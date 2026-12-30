@@ -59,7 +59,16 @@ else {
     buying = await buyOct()
   } catch (e) {
     // A broadcast with a lost response must never be replaced by a different action.
-    if (submitting) throw e
+    if (
+      submitting ||
+      !(
+        e.retry === true ||
+        e.name === 'TimeoutError' ||
+        e.name === 'HttpRequestError' ||
+        (e.name === 'TypeError' && e.message === 'fetch failed')
+      )
+    )
+      throw e
     console.warn('OCT preflight unavailable. Checking ETH reserves.')
   }
   if (!buying && !(await moveEth()) && env.LIQUIDITY_VAULT) await addLiquidity()

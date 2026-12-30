@@ -53,6 +53,23 @@ const octra = JSON.parse(
   ),
 )
 // Settings for the automatic OCT purchase. Added once to older files too.
+// Only the public batch size may be shared between the two systemd services.
+const lpFile = '/etc/veil/lp.env'
+const batch = fees.LP_BATCH_ETH ?? env.LP_BATCH_ETH ?? '0.01'
+if (!existsSync(lpFile)) {
+  if (
+    !/^0[.]\d{1,18}$/.test(batch) ||
+    !(Number(batch) > 0 && Number(batch) <= 0.1)
+  )
+    throw Error('Invalid LP batch size')
+  save(lpFile, ['LP_BATCH_ETH=' + batch])
+}
+const config = readFileSync(lpFile, 'utf8').trim()
+if (
+  !/^LP_BATCH_ETH=0[.]\d{1,18}$/.test(config) ||
+  !(Number(config.split('=')[1]) > 0 && Number(config.split('=')[1]) <= 0.1)
+)
+  throw Error('lp.env must contain only LP_BATCH_ETH')
 if (!fees.RELAY_OCT)
   appendFileSync(
     feeFile,

@@ -22,7 +22,7 @@ async function replaced(j, c, from) {
   j.recoverLost = 0
   return true
 }
-export async function recover(j, c, provider, save) {
+export async function recover(j, c, provider, save, stopMissing = false) {
   const exit = payout(j)
   check(
     eq(exit.address, j.target) && ['deploy', 'settle'].includes(j.step),
@@ -44,20 +44,27 @@ export async function recover(j, c, provider, save) {
           throw e
         })
       if (known) {
+        check(!stopMissing, 'The transaction is still visible on Ethereum.')
         if (j.recoverLost) {
           j.recoverLost = 0
           save()
         }
       } else if (
-        j.step === 'deploy' &&
+        j.recoveryKind === 'deploy' &&
         (await c.getCode({ address: exit.address }))
       ) {
         j.step = 'settle'
+        delete j.recoveryKind
         j.recoverHash = null
         j.recoverLost = 0
         save()
       } else if (await replaced(j, c, exit.address)) save()
-      else if ((j.recoverLost = (j.recoverLost || 0) + 1) > 30) {
+      else if (stopMissing && j.recoverLost > 30) {
+        j.recoverHash = null
+        j.recoverLost = 0
+        delete j.recoveryKind
+        save()
+      } else if ((j.recoverLost = (j.recoverLost || 0) + 1) > 30) {
         save()
         check(
           false,
@@ -68,6 +75,8 @@ export async function recover(j, c, provider, save) {
     }
     if (receipt.status !== 'success') {
       j.recoverHash = null
+      j.recoverLost = 0
+      delete j.recoveryKind
       save()
     }
     check(
@@ -101,6 +110,8 @@ export async function recover(j, c, provider, save) {
     }
     j.hashes[j.recovered ? 'recover' : 'deploy'] = j.recoverHash
     j.recoverHash = null
+    j.recoverLost = 0
+    delete j.recoveryKind
     if (!j.recovered) j.step = 'settle'
     j.pending = null
     save()
@@ -133,6 +144,8 @@ export async function recover(j, c, provider, save) {
     ? 'Collect wOCT to the recipient address'
     : 'Deploy the payout contract. Collecting wOCT then needs a second signature'
   check(confirm(text + '\nThe recipient pays ETH gas.\n' + j.dest), 'Cancelled')
+  j.recoveryKind = exists ? 'recover' : 'deploy'
+  j.recoverLost = 0
   j.recoverHash = await provider.request({
     method: 'eth_sendTransaction',
     params: [{ ...plan, from: j.dest, chainId: '0x1' }],

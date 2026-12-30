@@ -724,13 +724,20 @@ async function relay(j, statusOnly = false) {
         Date.now(),
         gasFee(j),
       )
-      db.prepare('INSERT OR IGNORE INTO settled_at VALUES(?,?)').run(
-        id,
-        Date.now(),
-      )
     } catch {
       console.warn('Activity update skipped')
-      db.prepare('DELETE FROM promised WHERE ticket=?').run(id)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        db.prepare('INSERT OR IGNORE INTO settled_at VALUES(?,?)').run(
+          id,
+          Date.now(),
+        )
+        db.prepare('DELETE FROM promised WHERE ticket=?').run(id)
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
     }
   }
   return { hash, confirmed }

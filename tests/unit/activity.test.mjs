@@ -83,3 +83,22 @@ test('local analytics excludes unfinished and recovered swaps and groups network
     [1, 1],
   )
 })
+test('a failed metrics update rolls back settlement time and reservation together', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(
+    "CREATE TABLE promised(ticket TEXT PRIMARY KEY,at INTEGER);INSERT INTO promised VALUES('test',1)",
+  )
+  const a = activity(db)
+  db.exec(
+    "CREATE TRIGGER stop BEFORE INSERT ON activity_batches BEGIN SELECT RAISE(ABORT,'test rollback');END",
+  )
+  assert.throws(() => a.settle('test', 1n, 1, 2), /test rollback/)
+  assert.equal(db.prepare('SELECT count(*) n FROM promised').get().n, 1)
+  assert.equal(db.prepare('SELECT count(*) n FROM settled_at').get().n, 0)
+  db.exec('DROP TRIGGER stop')
+  a.settle('test', 1n, 1, 3)
+  a.settle('test', 1n, 1, 4)
+  assert.equal(db.prepare('SELECT at FROM settled_at').get().at, 3)
+  assert.equal(db.prepare('SELECT count(*) n FROM promised').get().n, 0)
+  db.close()
+})

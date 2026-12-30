@@ -1613,6 +1613,14 @@ function pendingExit(j) {
       return j.exitError ? 'Check payout order' : 'Updating payout quote'
     if (!j.forwarded) return 'ETH paid on Ethereum'
     if (exit.status === 'REFUNDED') return 'NEAR Intents refunded'
+    const order = j.retry?.order || j.order
+    if (
+      order &&
+      (localStorage.getItem('veil.check.' + order.id) ||
+        ((!exit.status || exit.status === 'PENDING_DEPOSIT') &&
+          Date.now() > Date.parse(order.req.deadline) + 60000))
+    )
+      return 'Check payout order'
     if (['FAILED', 'INCOMPLETE_DEPOSIT', 'EXPIRED'].includes(exit.status))
       return 'Check payout order'
     return 'Delivering via NEAR Intents'
@@ -2383,6 +2391,28 @@ function progress(id, error = '') {
       })
     if (j.recoverHash && (j.recoverLost || error)) {
       button('Check recovery', () => followRecovery(id))
+      if (j.recoverLost > 30)
+        button('Stop tracking cancelled transaction', async () => {
+          if (
+            !confirm(
+              'Only continue if your wallet confirms cancellation or removal and there is no replacement. This stops local tracking and does not cancel a transaction on Ethereum.',
+            )
+          )
+            return
+          try {
+            await navigator.locks.request('veil:' + id, async () => {
+              const fresh = load(id)
+              check(
+                fresh?.recoverHash === j.recoverHash && fresh.recoverLost > 30,
+                'Reopen the swap.',
+              )
+              await recover(fresh, client, provider, () => persist(fresh), true)
+            })
+            progress(id)
+          } catch (e) {
+            toast('Check recovery', errorText(e), 'warn')
+          }
+        })
       const replacement = el('input')
       replacement.placeholder = 'Replacement transaction hash'
       const use = el('button', 'Check replacement')

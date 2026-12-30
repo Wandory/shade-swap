@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { keccak256, parseTransaction } from 'viem'
 import { depositReserve, spendable, sendBack } from '../../deposit.js'
 import { lpSnapshot } from '../../lp-snapshot.mjs'
-import { orderExpiry } from '../../intents.js'
+import { orderExpiry, followPayout, incomingOrder } from '../../intents.js'
+import { recover } from '../../recovery.js'
+import { payout } from '../../route.js'
 import { localMetrics } from '../../analytics.js'
 import { routeSteps } from '../../steps.js'
 
@@ -96,4 +98,106 @@ test('return path skips unused private steps and flags expired orders', () => {
     ).state,
     'blocked',
   )
+})
+
+function storage() {
+  return {
+    getItem(k) {
+      return this[k] ?? null
+    },
+    setItem(k, v) {
+      this[k] = v
+    },
+    removeItem(k) {
+      delete this[k]
+    },
+  }
+}
+test('status outage after payment deadline cannot manufacture expiry', async () => {
+  for (const status of ['SUCCESS', 'REFUNDED']) {
+    const store = storage()
+    const req = {
+      recipient: 'dest',
+      destinationAsset: 'asset',
+      deadline: new Date(Date.now() - 120000).toISOString(),
+    }
+    const q = { depositAddress: 'address', deadline: req.deadline }
+    const j = {
+      id: 'mock',
+      forwarded: true,
+      hashes: {},
+      order: { id: 'out', req, q },
+    }
+    store['veil.v4.mock'] = '{}'
+    let calls = 0
+    const states = []
+    await followPayout(
+      j,
+      (s) => states.push(s),
+      async () => {
+        if (!calls++) throw Error('offline')
+        return {
+          status: calls === 2 ? 'PENDING_DEPOSIT' : status,
+          quoteResponse: { quote: q, quoteRequest: req },
+        }
+      },
+      store,
+      async () => assert(calls < 4),
+    )
+    assert.deepEqual(states, ['PENDING_DEPOSIT', status])
+    assert.equal(store['veil.status.out'], status)
+  }
+})
+test('resume prioritizes a paid order before newer manual deposits', () => {
+  const store = storage()
+  for (const [id, created, sent] of [
+    ['old', 1, false],
+    ['paid', 2, true],
+    ['new', 3, false],
+  ])
+    store['veil.near.' + id] = JSON.stringify({
+      id,
+      created,
+      sent,
+      a: { blockchain: 'btc' },
+      q: {},
+      req: {},
+      plan: { stage: 'in' },
+    })
+  assert.equal(incomingOrder(store, 100).id, 'paid')
+  delete store['veil.near.paid']
+  assert.equal(incomingOrder(store, 100).id, 'new')
+})
+test('existing code cannot finish a pending token recovery, even at deploy step', async () => {
+  const j = {
+    v: 2,
+    dest: '0x' + '11'.repeat(20),
+    salt: '0x' + '22'.repeat(32),
+    net: '100',
+    floor: '1',
+    step: 'deploy',
+    hashes: {},
+    recoverHash: '0x' + '33'.repeat(32),
+    recoveryKind: 'recover',
+  }
+  j.target = payout(j).address
+  const c = {
+    getTransactionReceipt: async () => null,
+    getTransaction: async () => null,
+    getCode: async () => '0x6001',
+    getLogs: async () => [],
+    getBlockNumber: async () => 200n,
+  }
+  await recover(j, c, null, () => {})
+  assert.equal(j.step, 'deploy')
+  assert.ok(j.recoverHash)
+  j.recoverLost = 30
+  await assert.rejects(
+    recover(j, c, null, () => {}),
+    /Confirmation unavailable/,
+  )
+  assert.ok(j.recoverHash)
+  await recover(j, c, null, () => {}, true)
+  assert.equal(j.recoverHash, null)
+  assert.equal(j.recoverLost, 0)
 })

@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 old=$(sha256sum /opt/veil/package-lock.json | cut -d' ' -f1)
-test -x /usr/local/bin/node || { echo "Missing systemd Node runtime"; exit 1; }
+export PATH="/usr/local/bin:$PATH"
+/usr/local/bin/node -e 'const [major,minor]=process.versions.node.split(".").map(Number);process.exit(major===24&&minor>=9?0:1)' || { echo "Expected Node 24.9+ under /usr/local/bin"; exit 1; }
+test -x /usr/local/bin/npm || exit 1
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 test -s dist/index.html && test -s dist/rabby.html && test -d dist/assets || exit 1
@@ -18,3 +20,5 @@ install -m 644 deploy/veil.service deploy/veil-topup.service deploy/veil-topup.t
 systemctl daemon-reload
 systemctl enable --now veil-topup.timer veil-report.timer
 systemctl restart veil
+curl -fsS --max-time 5 --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/service/ready >/dev/null
+curl -fsS --max-time 5 http://127.0.0.1:4173/ >/dev/null

@@ -2,7 +2,8 @@ const minimum = 15
 const day = (t) => Math.floor(t / 86400000)
 const date = (d) => new Date(d * 86400000).toISOString().slice(0, 10)
 export function activity(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS activity_baseline(id INTEGER PRIMARY KEY CHECK(id=1),day INTEGER,swaps INTEGER,eth REAL,minutes INTEGER);
+  db.exec(`CREATE TABLE IF NOT EXISTS settled_at(ticket TEXT PRIMARY KEY, at INTEGER);
+ CREATE TABLE IF NOT EXISTS activity_baseline(id INTEGER PRIMARY KEY CHECK(id=1),day INTEGER,swaps INTEGER,eth REAL,minutes INTEGER);
  CREATE TABLE IF NOT EXISTS activity_batches(day INTEGER PRIMARY KEY,swaps INTEGER,eth REAL,seconds INTEGER);
  CREATE TABLE IF NOT EXISTS activity_distribution(day INTEGER,minute INTEGER,n INTEGER,fees REAL,fast INTEGER,PRIMARY KEY(day,minute));`)
   const release = db.prepare('DELETE FROM promised WHERE ticket=? RETURNING at')
@@ -18,6 +19,10 @@ export function activity(db) {
       // Consume the relay reservation exactly once, even on overlapping status requests.
       db.exec('BEGIN IMMEDIATE')
       try {
+        db.prepare('INSERT OR IGNORE INTO settled_at VALUES(?,?)').run(
+          ticket,
+          now,
+        )
         if (release.get(ticket)) {
           const prev = last.get(),
             d = day(now),
