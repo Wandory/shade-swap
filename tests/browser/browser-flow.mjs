@@ -519,7 +519,24 @@ async function tokenRoute() {
     assert.equal(await page.evaluate(() => window.signs || 0), 0)
     assert.match(await page.textContent('#limits'), /Gas & relay/)
     assert.match(await page.textContent('#limits'), /Deposit gas is separate/)
-    console.log('Fresh risk warning before wallet signature')
+    rate = '999000000000000'
+    await page.evaluate(() => (window.rejectSign = true))
+    await page.click('#start')
+    await page.waitForFunction(() => window.signs === 1, null, { timeout: 5000 })
+    await page.waitForFunction(() => !document.querySelector('#start').disabled)
+    await page.click('#start')
+    await page.waitForFunction(() =>
+      document.querySelector('#start').textContent.includes('anyway'),
+    )
+    assert.equal(await page.evaluate(() => window.signs), 1)
+    await page.fill('#recipient', '0x' + '9'.repeat(40))
+    assert.equal(await page.textContent('#start'), 'Swap')
+    await page.click('#start')
+    await page.waitForFunction(() =>
+      document.querySelector('#start').textContent.includes('anyway'),
+    )
+    assert.equal(await page.evaluate(() => window.signs), 1)
+    console.log('One confirmation despite rate drift, fresh warning after rejection')
     return
   }
   if (!process.env.IMMEDIATE) await page.waitForTimeout(800)

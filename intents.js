@@ -998,14 +998,32 @@ export function mount({
       sent: true,
     }
   }
+  // Keep the reviewed estimate for one click. The payable 1Click order still
+  // gets its own fresh quote and expiry checks inside place().
+  let review
+  function discardReview() {
+    if (!review) return
+    clearTimeout(review.timer)
+    review = null
+    $('start').textContent = 'Swap'
+  }
+  $('recipient').addEventListener('input', discardReview)
   async function run(start) {
     if (start) cancelQuote()
+    const confirmed = start && review && Date.now() < review.until && review.valid()
+      ? review.proceed
+      : null
+    discardReview()
     let needsApproval = false
     const [a, b] = pair
     if (native(a) && native(b)) return start ? originalStart() : originalPrice()
     const v = ++version,
       amount = $('amount').value.trim().replace(',', '.')
     try {
+      if (confirmed) {
+        busy(true)
+        return await confirmed()
+      }
       check(
         /^\d+(\.\d+)?$/.test(amount) &&
           (amount.split('.')[1]?.length || 0) <= a.decimals &&
@@ -1103,21 +1121,35 @@ export function mount({
         swapIn: loss - (100 * fee) / paidEth - middle.impact - middle.poolFee,
       })
       if (!start) return
+      const proceed = () =>
+        first
+          ? place(a, eth, req, first, {
+              stage: 'in',
+              market: true,
+              dest,
+              final,
+              reserve: String(reserve),
+              expected: String(middle.out),
+              origin: a.blockchain,
+            })
+          : originalStart(final)
       if (!agree()) {
         needsApproval = true
+        const tolerance = getTolerance()
+        review = {
+          until: Date.now() + 30000,
+          timer: setTimeout(discardReview, 30000),
+          valid: () =>
+            v === version && !modal.open &&
+            pair[0] === a && pair[1] === b &&
+            source === account() && dest === finalAddress() &&
+            tolerance === getTolerance() &&
+            amount === $('amount').value.trim().replace(',', '.'),
+          proceed,
+        }
         return
       }
-      if (first)
-        return await place(a, eth, req, first, {
-          stage: 'in',
-          market: true,
-          dest,
-          final,
-          reserve: String(reserve),
-          expected: String(middle.out),
-          origin: a.blockchain,
-        })
-      return originalStart(final)
+      return await proceed()
     } catch (err) {
       if (v !== version) return
       feedback(
@@ -1133,7 +1165,10 @@ export function mount({
       }
     }
   }
-  $('quote').onclick = () => (pair.every(native) ? originalPrice() : guess())
+  $('quote').onclick = () => {
+    discardReview()
+    return pair.every(native) ? originalPrice() : guess()
+  }
   $('start').onclick = () => run(true)
   async function resume(job) {
     const { dest, final, amountETH } = job.plan
@@ -1799,6 +1834,7 @@ export function mount({
       }
     },
     followExit: follow,
+    discardReview,
     ingress: () => ingress,
     direct: () => pair.every(native),
     paying: () => paying,

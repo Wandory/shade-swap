@@ -329,7 +329,7 @@ async function copy(text, done) {
 $('paste').onclick = async () => {
   try {
     $('recipient').value = (await navigator.clipboard.readText()).trim()
-    checkRecipient()
+    $('recipient').dispatchEvent(new Event('input'))
   } catch {
     toast('Paste it manually', 'The browser blocked the clipboard.', 'warn')
   }
@@ -537,19 +537,36 @@ function showCosts({
       { ...timing, delay: 55, fill: 'backwards' },
     )
   }
-  const previousRisk = risky
   risky = impact > 10 || loss > 15 ? share(loss) : null
-  if (previousRisk !== risky) accepted = null
+  accepted = null
 }
 // A big loss needs a second press on a button that names it.
 let risky = null,
   accepted = null
-function agree() {
-  if (!risky || accepted === risky) return true
-  accepted = risky
+function agree(direct = false) {
+  if (!risky) return true
+  const dest = $('recipient').value.trim()
+  if (direct && accepted && accepted.dest === dest && accepted.until > Date.now()) {
+    accepted = null
+    $('start').textContent = 'Swap'
+    return true
+  }
+  if (direct) {
+    const review = { dest, until: Date.now() + 30000 }
+    accepted = review
+    setTimeout(() => {
+      if (accepted === review) cancelDirectReview()
+    }, 30000)
+  }
   $('start').textContent = 'Swap anyway and lose ' + risky
   return false
 }
+function cancelDirectReview() {
+  if (!accepted) return
+  accepted = null
+  $('start').textContent = 'Swap'
+}
+$('recipient').addEventListener('input', cancelDirectReview)
 const errorText = (e) =>
   String(e.shortMessage || e.message || 'Something went wrong').slice(0, 260)
 // A swap window is a sky with the time and a sea with the steps. Everything
@@ -659,6 +676,7 @@ function clearQuotePanel() {
   ], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' })
 }
 function refresh() {
+  near.discardReview()
   risky = accepted = null
   clearTimeout(quoteTimer)
   quoted(false)
@@ -1003,6 +1021,13 @@ let stale = false
 // Quotes live for a minute. Renew them only while someone is looking.
 function renew() {
   if (document.hidden) return (stale = true)
+  if (accepted && accepted.until > Date.now()) {
+    const id = revision
+    setTimeout(() => {
+      if (id === revision) renew()
+    }, accepted.until - Date.now() + 1)
+    return
+  }
   if (live && !modal.open && !running && !starting) void price('quiet')
   else if (live) stale = true
 }
@@ -1122,7 +1147,7 @@ $('start').onclick = async (final) => {
     return note('Enter a different, valid Ethereum address.', 'warn')
   }
   if (q.enabled) {
-    if (!final && !agree()) return
+    if (!final && !agree(true)) return
     return begin(final)
   }
   show('Review swap', '')
