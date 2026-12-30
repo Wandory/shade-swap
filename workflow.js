@@ -511,7 +511,7 @@ export async function tick(j, c, provider, save) {
         .then(() => (j.pending.resent = Date.now()))
         .catch((e) => {
           if (e instanceof Notice && !e.retry) throw e
-          j.pending.resent = Date.now()
+          j.pending.resent = 0
         })
       save()
     }

@@ -353,7 +353,12 @@ function history(host, near, { batches, minimum, funding, performance: perf }) {
       card(host, 'Median', perf.median + ' min', perf.n + ' timed payouts')
       card(host, '90th percentile', perf.p90 + ' min', 'Quote to ETH payout')
       card(host, 'Under 20 minutes', perf.under20 + '%', 'Timed payouts only')
-      card(host, 'Service fees', fmt(perf.fees) + ' ETH', 'Timed payouts only')
+      card(
+        host,
+        'Recorded fees',
+        fmt(perf.fees) + ' ETH',
+        'Timed payouts. Older totals may include LP fees.',
+      )
     }
   }
   const relay = block(
