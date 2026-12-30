@@ -8,7 +8,7 @@ import {
   parseUnits,
 } from 'viem'
 import { bridge, token } from './engine.js'
-import { bridgeAbi, check, checkCaps, eq, units } from './ethereum.js'
+import { bridgeAbi, check, checkCaps, eq, identity, units } from './ethereum.js'
 import { balance, unpaused, validOct } from './octra.js'
 import { rows, toast } from './ui.js'
 
@@ -41,6 +41,7 @@ const read = (functionName, args) =>
 async function send(to, data) {
   const plan = { account, to, data }
   await client.call(plan)
+  await identity(wallet(), account)
   return call('eth_sendTransaction', [
     { from: account, to, data, chainId: '0x1' },
   ])
@@ -60,7 +61,7 @@ async function connect() {
     'Select Ethereum Mainnet in your wallet.',
   )
   $('have').textContent =
-    'Balance: ' + units(await read('balanceOf', [account])) + ' OCT'
+    'Balance: ' + units(await read('balanceOf', [account])) + ' wOCT'
   $('go').textContent = 'Send to the relay'
 }
 async function transfer() {
@@ -77,7 +78,7 @@ async function transfer() {
   )
   check(
     (await read('balanceOf', [account])) >= amount,
-    'There is not enough OCT in this wallet on Ethereum.',
+    'There is not enough wOCT in this wallet on Ethereum.',
   )
   note('Checking the bridge…')
   await unpaused()
@@ -86,7 +87,7 @@ async function transfer() {
     note(
       'Signature 1 of 2: allow the bridge to take ' +
         formatUnits(amount, 6) +
-        ' OCT.',
+        ' wOCT.',
     )
     await confirmed(
       await send(
@@ -101,7 +102,7 @@ async function transfer() {
   }
   const before = await facts()
   note(
-    'Last signature: bridge ' + formatUnits(amount, 6) + ' OCT to the relay.',
+    'Last signature: bridge ' + formatUnits(amount, 6) + ' wOCT to the relay.',
   )
   hash = await send(
     bridge,
