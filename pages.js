@@ -135,6 +135,21 @@ const chapters = [
 <p>Review the <a href="https://github.com/Wandory/shade-swap/blob/main/contracts/Liquidity.sol" target="_blank" rel="noopener noreferrer">contract source</a> and <a href="https://github.com/Wandory/shade-swap/blob/main/deploy/topup.mjs" target="_blank" rel="noopener noreferrer">batch checks</a> on GitHub.</p>`,
   ],
   [
+    'mcp',
+    'AI Agents & MCP',
+    `<p>Use Shade Swap from Octra CLI with Codex. Ask for a quote in plain English, review the fees and approve the deposit yourself in Octra. The integration is experimental.</p>
+    <h3>Connect Shade</h3>
+    <p>Follow the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">Shade MCP installation guide</a>. The installer starts a background adapter and can configure a separate Codex profile. Your local model slot stays available.</p>
+    <h3>Try a quote</h3>
+    <p>Ask Codex, "Check my ETH balance and quote 0.0035 ETH from Ethereum to Base through Shade Swap. Show fees and estimated payout in USD." A quote moves no funds. Alternatively, send <code>@shade start</code> in Octra to use direct commands.</p>
+    <h3>Review a swap</h3>
+    <p>Specify the amount, networks and recipient. Open Approvals in Octra and check the proposal ID, wallet, amount, deposit destination, final recipient in the reason and expiry. Reject unexpected or expired proposals. The payout can change during the route.</p>
+    <p>Keep the adapter and profile available until delivery. Ask "What is the status of my Shade swap?" before retrying. Do not send a second deposit to resume a route.</p>
+    <h3>What agents can access</h3>
+    <p>The four tools are <code>shade_wallets</code>, <code>shade_quote</code>, <code>shade_draft</code> and <code>shade_progress</code>. Shade MCP can queue a proposal. It cannot sign or approve it. Other clients may handle permissions differently.</p>
+    <p>Shared chat and tool results may expose balances, amounts and both addresses to agents and their providers. Codex may also request local file and shell access. Never share keys, passwords or recovery phrases. Read the <a href="https://github.com/Wandory/shade-mcp/blob/main/docs/octra-cli.md" target="_blank" rel="noopener noreferrer">permissions and recovery guide</a> before using real funds.</p>`,
+  ],
+  [
     'privacy',
     'Privacy and storage',
     `
