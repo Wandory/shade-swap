@@ -137,9 +137,11 @@ const chapters = [
   [
     'mcp',
     'AI Agents & MCP',
-    `<p>Use Shade Swap from Octra CLI with Codex. Ask for a quote in plain English, review the fees and approve the deposit yourself in Octra. The integration is experimental.</p>
+    `<p>Use Shade Swap inside Octra CLI. Ask a compatible agent for a quote, review the fees and approve the deposit yourself in Octra. The integration is experimental.</p>
     <h3>Connect Shade</h3>
-    <p>Follow the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">Shade MCP installation guide</a>. The installer starts a background adapter and can configure a separate Codex profile. Your local model slot stays available.</p>
+    <p>Install Octra CLI and connect your agent first. Read the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">requirements and permissions</a>. Run <code>npx shade-mcp install</code> in PowerShell on Windows or Terminal on macOS and Linux. Restart Octra and unlock your workspace.</p>
+    <p>Shade checks for Codex, Kimi and Antigravity. User-level MCP registrations can also be available outside Octra. Codex has been tested. Other agents are experimental. Your local model slot stays available.</p>
+    <p>Claude in Octra 0.6.4 can use optional Handoffs. Unlock Octra before installing and choose a paid reply limit if you want this feature. The instruction pin, requests and replies cost OCT separately. The limit covers reply attempts for up to one hour.</p>
     <h3>Try a quote</h3>
     <p>Ask Codex, "Check my ETH balance and quote 0.0035 ETH from Ethereum to Base through Shade Swap. Show fees and estimated payout in USD." A quote moves no funds. Alternatively, send <code>@shade start</code> in Octra to use direct commands.</p>
     <h3>Review a swap</h3>
