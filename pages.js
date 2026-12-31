@@ -139,11 +139,11 @@ const chapters = [
     'AI Agents & MCP',
     `<p>Use Shade Swap inside Octra CLI. Ask a compatible agent for a quote, review the fees and approve the deposit yourself in Octra. The integration is experimental.</p>
     <h3>Connect Shade</h3>
-    <p>Install Octra CLI and connect your agent first. Read the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">requirements and permissions</a>. Run <code>npx shade-mcp install</code> in PowerShell on Windows or Terminal on macOS and Linux. Restart Octra and unlock your workspace.</p>
+    <p>Install Octra CLI and connect your agent first. Read the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">requirements and permissions</a>. Use the <a href="https://github.com/Wandory/shade-mcp#quick-start" target="_blank" rel="noopener noreferrer">one-command installer</a> in PowerShell on Windows or Terminal on macOS and Linux. Restart Octra and unlock your workspace.</p>
     <p>Shade checks for Codex, Kimi and Antigravity. User-level MCP registrations can also be available outside Octra. Codex has been tested. Other agents are experimental. Your local model slot stays available.</p>
     <p>Claude in Octra 0.6.4 can use optional Handoffs. Unlock Octra before installing and choose a paid reply limit if you want this feature. The instruction pin, requests and replies cost OCT separately. The limit covers reply attempts for up to one hour.</p>
     <h3>Try a quote</h3>
-    <p>Ask Codex, "Check my ETH balance and quote 0.0035 ETH from Ethereum to Base through Shade Swap. Show fees and estimated payout in USD." A quote moves no funds. Alternatively, send <code>@shade start</code> in Octra to use direct commands.</p>
+    <p>Ask your connected agent, "Check my ETH balance and quote 0.0035 ETH from Ethereum to Base through Shade Swap. Show fees and estimated payout in USD." A quote moves no funds. Alternatively, send <code>@shade start</code> in Octra to use direct commands.</p>
     <h3>Review a swap</h3>
     <p>Specify the amount, networks and recipient. Open Approvals in Octra and check the proposal ID, wallet, amount, deposit destination, final recipient in the reason and expiry. Reject unexpected or expired proposals. The payout can change during the route.</p>
     <p>Keep the adapter and profile available until delivery. Ask "What is the status of my Shade swap?" before retrying. Do not send a second deposit to resume a route.</p>
